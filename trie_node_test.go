@@ -6,12 +6,13 @@ import (
 )
 
 func Test_node_split(t *testing.T) {
+	var mappings arena[Mapping[[]byte]]
 	got := &node[[]byte]{
 		zip:  []byte{1, 2, 3, 4, 5},
 		data: []byte{1},
 		has:  true,
 	}
-	got.split(3)
+	got.split(3, &mappings)
 	want1 := &node[[]byte]{
 		zip:  []byte{1, 2, 3},
 		data: nil,
@@ -23,7 +24,7 @@ func Test_node_split(t *testing.T) {
 		t.Errorf("put() = %s, want %s", got, want1)
 	}
 
-	got.split(2)
+	got.split(2, &mappings)
 	want2 := &node[[]byte]{
 		zip:  []byte{1, 2},
 		data: nil,

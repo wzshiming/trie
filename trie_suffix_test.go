@@ -320,6 +320,22 @@ func BenchmarkSuffixTrie_GetLarge(b *testing.B) {
 	}
 }
 
+// BenchmarkSuffixTrie_GetLargeShuffled looks the keys up in random order,
+// as BenchmarkTrie_GetLargeShuffled does.
+func BenchmarkSuffixTrie_GetLargeShuffled(b *testing.B) {
+	keys := pathKeys(100000)
+	mt := NewSuffixTrie[int]()
+	for i, k := range keys {
+		mt.Put(k, i)
+	}
+	keys = shuffledKeys(keys)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.Get(keys[i%len(keys)])
+	}
+}
+
 func BenchmarkSuffixTrie_BuildLarge(b *testing.B) {
 	keys := pathKeys(100000)
 	b.ReportAllocs()

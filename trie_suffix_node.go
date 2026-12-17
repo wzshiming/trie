@@ -44,8 +44,8 @@ func (n *suffixNode[T]) deepString(w io.Writer, key []byte, deep int) {
 }
 
 // split keeps the last off bytes of zip in n and moves the bytes before them,
-// with the data and mapping of n, to a new child.
-func (n *suffixNode[T]) split(off int) {
+// with the data and mapping of n, to a new child, in a mapping from mappings.
+func (n *suffixNode[T]) split(off int, mappings *arena[SuffixMapping[T]]) {
 	if len(n.zip) <= off {
 		return
 	}
@@ -59,19 +59,21 @@ func (n *suffixNode[T]) split(off int) {
 	}
 
 	car := key[end-1]
-	cdr := key[:end-1]
+	cdr := key[: end-1 : end-1]
 	if len(cdr) == 0 {
 		cdr = nil
 	}
 
-	var m SuffixMapping[T]
-	m.setChild(car, &suffixNode[T]{
+	m := mappings.new()
+	// Room for the moved child and the one put usually adds next to it.
+	m.grow(2)
+	m.setChild(car, suffixNode[T]{
 		mapping: n.mapping,
 		zip:     cdr,
 		data:    n.data,
 		has:     n.has,
 	})
-	n.mapping = &m
+	n.mapping = m
 
 	// empty data
 	var t T

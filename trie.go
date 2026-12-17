@@ -5,6 +5,8 @@ type Trie[T any] struct {
 	mapping Mapping[T]
 	depth   int
 	size    int
+	// arena holds the stored key bytes and the mappings below the root.
+	arena trieArena[Mapping[T]]
 }
 
 // NewTrie returns a new Trie.
@@ -58,7 +60,7 @@ func (t *Trie[T]) Put(key []byte, val T) (finish bool) {
 	if len(key) == 0 {
 		return false
 	}
-	if t.mapping.put(key, val) {
+	if t.mapping.put(key, val, &t.arena) {
 		t.size++
 	}
 	if t.depth < len(key) {

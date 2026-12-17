@@ -45,14 +45,15 @@ func at[T any](c byte, n *node[T]) mappingChild[T] {
 func mappingOf[T any](children ...mappingChild[T]) *Mapping[T] {
 	var m Mapping[T]
 	for _, child := range children {
-		m.setChild(child.c, child.n)
+		m.setChild(child.c, *child.n)
 	}
 	return &m
 }
 
 func Test_mapping_put_1(t *testing.T) {
 	got := &Mapping[[]byte]{}
-	got.put([]byte{1, 2, 3}, []byte{0})
+	var arena trieArena[Mapping[[]byte]]
+	got.put([]byte{1, 2, 3}, []byte{0}, &arena)
 	want1 := mappingOf(
 		at(1, &node[[]byte]{zip: []byte{2, 3}, data: []byte{0}, has: true}),
 	)
@@ -61,7 +62,7 @@ func Test_mapping_put_1(t *testing.T) {
 		t.Errorf("put() = %s, want %s", got, want1)
 	}
 
-	got.put([]byte{1, 2, 3, 4, 5}, []byte{1})
+	got.put([]byte{1, 2, 3, 4, 5}, []byte{1}, &arena)
 	want2 := mappingOf(
 		at(1, &node[[]byte]{zip: []byte{2, 3}, data: []byte{0}, has: true, mapping: mappingOf(
 			at(4, &node[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
@@ -70,7 +71,7 @@ func Test_mapping_put_1(t *testing.T) {
 	if !reflect.DeepEqual(got, want2) {
 		t.Errorf("put() = %s, want %s", got, want2)
 	}
-	got.put([]byte{1, 2, 4, 5}, []byte{2})
+	got.put([]byte{1, 2, 4, 5}, []byte{2}, &arena)
 	want3 := mappingOf(
 		at(1, &node[[]byte]{zip: []byte{2}, data: nil, mapping: mappingOf(
 			at(3, &node[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
@@ -87,7 +88,8 @@ func Test_mapping_put_1(t *testing.T) {
 
 func Test_mapping_put_2(t *testing.T) {
 	got := &Mapping[[]byte]{}
-	got.put([]byte{1}, []byte{0})
+	var arena trieArena[Mapping[[]byte]]
+	got.put([]byte{1}, []byte{0}, &arena)
 	want1 := mappingOf(
 		at(1, &node[[]byte]{zip: nil, data: []byte{0}, has: true}),
 	)
@@ -96,7 +98,7 @@ func Test_mapping_put_2(t *testing.T) {
 		t.Errorf("put() = %s, want %s", got, want1)
 	}
 
-	got.put([]byte{1, 2, 3}, []byte{1})
+	got.put([]byte{1, 2, 3}, []byte{1}, &arena)
 	want2 := mappingOf(
 		at(1, &node[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
 			at(2, &node[[]byte]{zip: []byte{3}, data: []byte{1}, has: true}),
@@ -106,7 +108,7 @@ func Test_mapping_put_2(t *testing.T) {
 	if !reflect.DeepEqual(got, want2) {
 		t.Errorf("put() = %s, want %s", got, want2)
 	}
-	got.put([]byte{1, 2}, []byte{2})
+	got.put([]byte{1, 2}, []byte{2}, &arena)
 	want3 := mappingOf(
 		at(1, &node[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
 			at(2, &node[[]byte]{zip: nil, data: []byte{2}, has: true, mapping: mappingOf(
@@ -122,12 +124,13 @@ func Test_mapping_put_2(t *testing.T) {
 
 func Test_mapping_get(t *testing.T) {
 	got := &Mapping[[]byte]{}
-	got.put([]byte{1, 2, 3}, []byte{3})
-	got.put([]byte{1, 2, 3, 4, 5}, []byte{5})
-	got.put([]byte{1, 2, 3, 4, 5, 6}, []byte{6})
-	got.put([]byte{1}, []byte{1})
-	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 8}, []byte{8})
-	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 9, 9}, []byte{9})
+	var arena trieArena[Mapping[[]byte]]
+	got.put([]byte{1, 2, 3}, []byte{3}, &arena)
+	got.put([]byte{1, 2, 3, 4, 5}, []byte{5}, &arena)
+	got.put([]byte{1, 2, 3, 4, 5, 6}, []byte{6}, &arena)
+	got.put([]byte{1}, []byte{1}, &arena)
+	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 8}, []byte{8}, &arena)
+	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 9, 9}, []byte{9}, &arena)
 
 	current7 := mappingOf(
 		at(7, &node[[]byte]{zip: nil, mapping: mappingOf(

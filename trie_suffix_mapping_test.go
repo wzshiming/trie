@@ -48,7 +48,7 @@ func suffixAt[T any](c byte, n *suffixNode[T]) suffixMappingChild[T] {
 func suffixMappingOf[T any](children ...suffixMappingChild[T]) *SuffixMapping[T] {
 	var m SuffixMapping[T]
 	for _, child := range children {
-		m.setChild(child.c, child.n)
+		m.setChild(child.c, *child.n)
 	}
 	return &m
 }
@@ -73,7 +73,8 @@ func mirrored(m *Mapping[int], s *SuffixMapping[int]) bool {
 
 func Test_suffixMapping_put_1(t *testing.T) {
 	got := &SuffixMapping[[]byte]{}
-	got.put([]byte{3, 2, 1}, []byte{0})
+	var arena trieArena[SuffixMapping[[]byte]]
+	got.put([]byte{3, 2, 1}, []byte{0}, &arena)
 	want1 := suffixMappingOf(
 		suffixAt(1, &suffixNode[[]byte]{zip: []byte{3, 2}, data: []byte{0}, has: true}),
 	)
@@ -82,7 +83,7 @@ func Test_suffixMapping_put_1(t *testing.T) {
 		t.Errorf("put() = %s, want %s", got, want1)
 	}
 
-	got.put([]byte{5, 4, 3, 2, 1}, []byte{1})
+	got.put([]byte{5, 4, 3, 2, 1}, []byte{1}, &arena)
 	want2 := suffixMappingOf(
 		suffixAt(1, &suffixNode[[]byte]{zip: []byte{3, 2}, data: []byte{0}, has: true, mapping: suffixMappingOf(
 			suffixAt(4, &suffixNode[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
@@ -91,7 +92,7 @@ func Test_suffixMapping_put_1(t *testing.T) {
 	if !reflect.DeepEqual(got, want2) {
 		t.Errorf("put() = %s, want %s", got, want2)
 	}
-	got.put([]byte{5, 4, 2, 1}, []byte{2})
+	got.put([]byte{5, 4, 2, 1}, []byte{2}, &arena)
 	want3 := suffixMappingOf(
 		suffixAt(1, &suffixNode[[]byte]{zip: []byte{2}, data: nil, mapping: suffixMappingOf(
 			suffixAt(3, &suffixNode[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: suffixMappingOf(
@@ -108,7 +109,8 @@ func Test_suffixMapping_put_1(t *testing.T) {
 
 func Test_suffixMapping_put_2(t *testing.T) {
 	got := &SuffixMapping[[]byte]{}
-	got.put([]byte{1}, []byte{0})
+	var arena trieArena[SuffixMapping[[]byte]]
+	got.put([]byte{1}, []byte{0}, &arena)
 	want1 := suffixMappingOf(
 		suffixAt(1, &suffixNode[[]byte]{zip: nil, data: []byte{0}, has: true}),
 	)
@@ -117,7 +119,7 @@ func Test_suffixMapping_put_2(t *testing.T) {
 		t.Errorf("put() = %s, want %s", got, want1)
 	}
 
-	got.put([]byte{3, 2, 1}, []byte{1})
+	got.put([]byte{3, 2, 1}, []byte{1}, &arena)
 	want2 := suffixMappingOf(
 		suffixAt(1, &suffixNode[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: suffixMappingOf(
 			suffixAt(2, &suffixNode[[]byte]{zip: []byte{3}, data: []byte{1}, has: true}),
@@ -127,7 +129,7 @@ func Test_suffixMapping_put_2(t *testing.T) {
 	if !reflect.DeepEqual(got, want2) {
 		t.Errorf("put() = %s, want %s", got, want2)
 	}
-	got.put([]byte{2, 1}, []byte{2})
+	got.put([]byte{2, 1}, []byte{2}, &arena)
 	want3 := suffixMappingOf(
 		suffixAt(1, &suffixNode[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: suffixMappingOf(
 			suffixAt(2, &suffixNode[[]byte]{zip: nil, data: []byte{2}, has: true, mapping: suffixMappingOf(
@@ -143,10 +145,11 @@ func Test_suffixMapping_put_2(t *testing.T) {
 
 func Test_suffixMapping_get(t *testing.T) {
 	got := &SuffixMapping[[]byte]{}
-	got.put([]byte{3, 2, 1}, []byte{3})
-	got.put([]byte{5, 4, 3, 2, 1}, []byte{5})
-	got.put([]byte{1}, []byte{1})
-	got.put([]byte{9, 7, 5, 4, 3, 2, 1}, []byte{9})
+	var arena trieArena[SuffixMapping[[]byte]]
+	got.put([]byte{3, 2, 1}, []byte{3}, &arena)
+	got.put([]byte{5, 4, 3, 2, 1}, []byte{5}, &arena)
+	got.put([]byte{1}, []byte{1}, &arena)
+	got.put([]byte{9, 7, 5, 4, 3, 2, 1}, []byte{9}, &arena)
 
 	current9 := suffixMappingOf(
 		suffixAt(7, &suffixNode[[]byte]{zip: []byte{9}, data: []byte{9}, has: true}),
