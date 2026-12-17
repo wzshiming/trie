@@ -60,12 +60,12 @@ func (n *node[T]) split(off int) {
 	}
 
 	var m Mapping[T]
-	m.array[car] = &node[T]{
+	m.setChild(car, &node[T]{
 		mapping: n.mapping,
 		zip:     cdr,
 		data:    n.data,
 		has:     n.has,
-	}
+	})
 	n.mapping = &m
 
 	// empty data

@@ -2,7 +2,9 @@ package trie
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	mrand "math/rand"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -82,6 +84,114 @@ func TestTrie_MatchWithReader(t *testing.T) {
 			}
 			if spy.calls != tt.calls || spy.empty != 0 || len(prefix) > mt.Depth() {
 				t.Errorf("reads = %d, empty reads = %d, len(prefix) = %d want %d, 0, <= %d", spy.calls, spy.empty, len(prefix), tt.calls, mt.Depth())
+			}
+		})
+	}
+}
+
+// chunkReader returns data in chunks of the given sizes, cycling through them.
+type chunkReader struct {
+	data  []byte
+	sizes []int
+	i     int
+}
+
+func (c *chunkReader) Read(buf []byte) (int, error) {
+	if len(c.data) == 0 {
+		return 0, io.EOF
+	}
+	n := c.sizes[c.i%len(c.sizes)]
+	c.i++
+	if n > len(buf) {
+		n = len(buf)
+	}
+	if n > len(c.data) {
+		n = len(c.data)
+	}
+	n = copy(buf, c.data[:n])
+	c.data = c.data[n:]
+	return n, nil
+}
+
+// refMatchWithReader is MatchWithReader rescanning everything read so far
+// against ref after every read.
+func refMatchWithReader(ref map[string]int, depth int, r io.Reader) (handler int, prefix []byte, err error) {
+	if len(ref) == 0 {
+		return handler, nil, ErrNotFound
+	}
+	more := func(p []byte) bool {
+		for k := range ref {
+			if len(k) > len(p) && bytes.HasPrefix([]byte(k), p) {
+				return true
+			}
+		}
+		return false
+	}
+	off := 0
+	prefix = make([]byte, depth)
+	for {
+		count, err := r.Read(prefix[off:])
+		off += count
+		if count > 0 && !more(prefix[:off]) {
+			break
+		}
+		if err != nil {
+			handler, _ = refLongest(ref, prefix[:off])
+			return handler, prefix[:off], err
+		}
+		if count == 0 {
+			break
+		}
+	}
+	handler, ok := refLongest(ref, prefix[:off])
+	if !ok {
+		return handler, prefix[:off], ErrNotFound
+	}
+	return handler, prefix[:off], nil
+}
+
+func TestTrie_MatchWithReaderRandomAgainstReference(t *testing.T) {
+	for seed := int64(0); seed < 20; seed++ {
+		r := mrand.New(mrand.NewSource(seed))
+		keys, vals := randomEntries(r, 100)
+		mt := NewTrie[int]()
+		ref := map[string]int{}
+		for i, k := range keys {
+			mt.Put(k, vals[i])
+			ref[string(k)] = vals[i]
+		}
+		for _, q := range randomQueries(r, keys) {
+			sizes := make([]int, 1+r.Intn(4))
+			for i := range sizes {
+				sizes[i] = 1 + r.Intn(4)
+			}
+			dataErr := r.Intn(2) == 0
+			reader := func() io.Reader {
+				var cr io.Reader = &chunkReader{data: q, sizes: sizes}
+				if dataErr {
+					cr = iotest.DataErrReader(cr)
+				}
+				return cr
+			}
+			handler, prefix, err := mt.MatchWithReader(reader())
+			wantHandler, wantPrefix, wantErr := refMatchWithReader(ref, mt.Depth(), reader())
+			if handler != wantHandler || !bytes.Equal(prefix, wantPrefix) || err != wantErr {
+				t.Fatalf("seed %d: MatchWithReader(%q, chunks %v, dataErr %v) = %d, %q, %v want %d, %q, %v",
+					seed, q, sizes, dataErr, handler, prefix, err, wantHandler, wantPrefix, wantErr)
+			}
+		}
+	}
+}
+
+func BenchmarkTrie_MatchWithReaderOneByte(b *testing.B) {
+	for _, depth := range []int{16, 64, 256} {
+		b.Run(fmt.Sprint(depth), func(b *testing.B) {
+			key := strings.Repeat("a", depth)
+			mt := NewTrie[int]()
+			mt.Put([]byte(key), 1)
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				mt.MatchWithReader(iotest.OneByteReader(strings.NewReader(key)))
 			}
 		})
 	}
