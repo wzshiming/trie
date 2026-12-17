@@ -3,7 +3,10 @@ package trie
 import (
 	"bytes"
 	"crypto/rand"
+	"fmt"
+	mrand "math/rand"
 	"reflect"
+	"sort"
 	"testing"
 )
 
@@ -305,4 +308,143 @@ func TestTrie_String(t *testing.T) {
 		mt.Put([]byte(reg.magic), tmp)
 	}
 	t.Log(mt.String())
+}
+
+func pathKeys(n int) [][]byte {
+	keys := make([][]byte, n)
+	for i := range keys {
+		keys[i] = []byte(fmt.Sprintf("/api/v%d/users/%d/profile", i%3, i))
+	}
+	return keys
+}
+
+func pathTrie(keys [][]byte) *Trie[int] {
+	mt := NewTrie[int]()
+	for i, k := range keys {
+		mt.Put(k, i)
+	}
+	return mt
+}
+
+func BenchmarkTrie_GetLarge(b *testing.B) {
+	keys := pathKeys(100000)
+	mt := pathTrie(keys)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.Get(keys[i%len(keys)])
+	}
+}
+
+func BenchmarkTrie_WalkLarge(b *testing.B) {
+	mt := pathTrie(pathKeys(100000))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.Walk(func([]byte, int) {})
+	}
+}
+
+func BenchmarkTrie_BuildLarge(b *testing.B) {
+	keys := pathKeys(100000)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		pathTrie(keys)
+	}
+}
+
+// randomKey mostly draws from a small alphabet so keys share prefixes, and
+// sometimes from all byte values so every bitmap word is used.
+func randomKey(r *mrand.Rand, maxLen int) []byte {
+	key := make([]byte, 1+r.Intn(maxLen))
+	for i := range key {
+		if r.Intn(4) == 0 {
+			key[i] = byte(r.Intn(256))
+		} else {
+			key[i] = "abc"[r.Intn(3)]
+		}
+	}
+	return key
+}
+
+// randomEntries returns random keys with values; later keys may repeat earlier ones.
+func randomEntries(r *mrand.Rand, n int) (keys [][]byte, vals []int) {
+	for i := 0; i < n; i++ {
+		if i > 0 && r.Intn(10) == 0 {
+			keys = append(keys, keys[r.Intn(i)])
+		} else {
+			keys = append(keys, randomKey(r, 8))
+		}
+		vals = append(vals, i)
+	}
+	return keys, vals
+}
+
+// refLongest returns the value of the longest key in ref that is a prefix of key.
+func refLongest(ref map[string]int, key []byte) (val int, ok bool) {
+	best := -1
+	for k, v := range ref {
+		if len(k) > best && bytes.HasPrefix(key, []byte(k)) {
+			best, val, ok = len(k), v, true
+		}
+	}
+	return val, ok
+}
+
+// randomQueries returns lookups around the stored keys and random ones.
+func randomQueries(r *mrand.Rand, keys [][]byte) [][]byte {
+	var queries [][]byte
+	for _, k := range keys {
+		queries = append(queries,
+			k,
+			k[:r.Intn(len(k)+1)],
+			append(append([]byte(nil), k...), randomKey(r, 4)...),
+			randomKey(r, 10),
+		)
+	}
+	return queries
+}
+
+func TestTrie_RandomAgainstReference(t *testing.T) {
+	for seed := int64(0); seed < 20; seed++ {
+		r := mrand.New(mrand.NewSource(seed))
+		keys, vals := randomEntries(r, 300)
+		mt := NewTrie[int]()
+		ref := map[string]int{}
+		depth := 0
+		for i, k := range keys {
+			mt.Put(k, vals[i])
+			ref[string(k)] = vals[i]
+			if len(k) > depth {
+				depth = len(k)
+			}
+		}
+
+		if mt.Size() != len(ref) || mt.Depth() != depth {
+			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
+		}
+		var want []string
+		for k := range ref {
+			want = append(want, k)
+		}
+		sort.Strings(want)
+		var got []string
+		mt.Walk(func(k []byte, v int) {
+			got = append(got, string(k))
+			if v != ref[string(k)] {
+				t.Errorf("seed %d: Walk() %q = %d want %d", seed, k, v, ref[string(k)])
+			}
+		})
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("seed %d: Walk() keys = %q want %q", seed, got, want)
+		}
+
+		for _, q := range randomQueries(r, keys) {
+			val, _, ok := mt.Get(q)
+			wantVal, wantOK := refLongest(ref, q)
+			if val != wantVal || ok != wantOK {
+				t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
+			}
+		}
+	}
 }

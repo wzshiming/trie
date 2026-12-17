@@ -1,9 +1,5 @@
 package trie
 
-const (
-	byteLength = 256
-)
-
 // Trie is a trie tree implementation.
 type Trie[T any] struct {
 	mapping Mapping[T]

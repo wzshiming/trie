@@ -15,12 +15,9 @@ func Test_node_split(t *testing.T) {
 	want1 := &node[[]byte]{
 		zip:  []byte{1, 2, 3},
 		data: nil,
-		mapping: &Mapping[[]byte]{
-			array: [byteLength]*node[[]byte]{
-				nil, nil, nil, nil,
-				/* 4 */ {zip: []byte{5}, data: []byte{1}, has: true},
-			},
-		},
+		mapping: mappingOf(
+			at(4, &node[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
+		),
 	}
 	if !reflect.DeepEqual(got, want1) {
 		t.Errorf("put() = %s, want %s", got, want1)
@@ -30,17 +27,11 @@ func Test_node_split(t *testing.T) {
 	want2 := &node[[]byte]{
 		zip:  []byte{1, 2},
 		data: nil,
-		mapping: &Mapping[[]byte]{
-			array: [byteLength]*node[[]byte]{
-				nil, nil, nil,
-				/* 3 */ {zip: nil, data: nil, mapping: &Mapping[[]byte]{
-					array: [byteLength]*node[[]byte]{
-						nil, nil, nil, nil,
-						/* 4 */ {zip: []byte{5}, data: []byte{1}, has: true},
-					},
-				}},
-			},
-		},
+		mapping: mappingOf(
+			at(3, &node[[]byte]{zip: nil, data: nil, mapping: mappingOf(
+				at(4, &node[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
+			)}),
+		),
 	}
 	if !reflect.DeepEqual(got, want2) {
 		t.Errorf("put() = %s, want %s", got, want2)
