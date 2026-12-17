@@ -2,11 +2,11 @@ package trie
 
 // Trie is a trie tree implementation.
 type Trie[T any] struct {
-	mapping Mapping[T]
-	depth   int
-	size    int
+	root  mapping[T]
+	depth int
+	size  int
 	// store holds the bytes the nodes compress and the mappings below the root.
-	store store[Mapping[T]]
+	store store[mapping[T]]
 }
 
 // NewTrie returns a new Trie.
@@ -16,7 +16,7 @@ func NewTrie[T any]() *Trie[T] {
 
 // String returns format trie in a friendly.
 func (t *Trie[T]) String() string {
-	return t.mapping.String()
+	return t.root.String()
 }
 
 // Keys returns all keys of the trie, in ascending order; each key is a copy the caller may keep.
@@ -38,7 +38,7 @@ func (t *Trie[T]) Keys() [][]byte {
 // Deprecated: Use All, which visits the same keys and values in the same order and can stop early.
 func (t *Trie[T]) Walk(f func(k []byte, v T)) {
 	buf := make([]byte, 0, t.depth)
-	t.mapping.walk(buf, func(k []byte, v T) bool {
+	t.root.walk(buf, func(k []byte, v T) bool {
 		f(k, v)
 		return true
 	})
@@ -51,7 +51,7 @@ func (t *Trie[T]) Walk(f func(k []byte, v T)) {
 func (t *Trie[T]) All() func(yield func(k []byte, v T) bool) {
 	return func(yield func(k []byte, v T) bool) {
 		buf := make([]byte, 0, t.depth)
-		t.mapping.walk(buf, yield)
+		t.root.walk(buf, yield)
 	}
 }
 
@@ -60,10 +60,10 @@ func (t *Trie[T]) Put(key []byte, val T) (finish bool) {
 	if len(key) == 0 {
 		return false
 	}
-	if t.mapping.store == nil {
-		t.mapping.store = &t.store
+	if t.root.store == nil {
+		t.root.store = &t.store
 	}
-	if t.mapping.put(key, val) {
+	if t.root.put(key, val) {
 		t.size++
 	}
 	if t.depth < len(key) {
@@ -72,17 +72,11 @@ func (t *Trie[T]) Put(key []byte, val T) (finish bool) {
 	return true
 }
 
-// Mapping gets the Mapping for get only.
-func (t *Trie[T]) Mapping() (m *Mapping[T]) {
-	return &t.mapping
-}
-
-// Get returns the val of the longest stored key that is a prefix of key.
-// current is the Mapping holding the node where that stored key ends,
-// and finish reports whether any stored key matched; if none did, val is
-// the zero value and current is nil.
-func (t *Trie[T]) Get(key []byte) (val T, current *Mapping[T], finish bool) {
-	return t.mapping.Get(key)
+// Get returns the val of the longest stored key that is a prefix of key, and
+// its length n, so that key[:n] is that stored key; ok reports whether any
+// stored key matched, and if none did, val is the zero value and n is 0.
+func (t *Trie[T]) Get(key []byte) (val T, n int, ok bool) {
+	return t.root.get(key)
 }
 
 // Size returns the size of the trie.
