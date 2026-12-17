@@ -13,6 +13,24 @@ Trie is a Compressed Prefix Tree Implementation in Golang Generic.
 - `All` visits keys in ascending order and is an `iter.Seq2` that can stop early. `Walk` and `Keys` are deprecated in favour of `All`.
 - There is no deletion; removing keys means building a new trie.
 
+## Suffix trie
+
+`SuffixTrie` matches keys from their end instead of their start, for example to route host names by domain or file names by extension.
+
+```go
+mt := trie.NewSuffixTrie[string]()
+mt.Put([]byte(".com"), "com")
+mt.Put([]byte(".example.com"), "example")
+
+mt.Get([]byte("www.example.com")) // "example", true
+mt.Get([]byte("golang.com"))      // "com", true
+mt.Get([]byte("example.org"))     // "", false
+```
+
+- `Get` returns the value of the longest stored key that is a suffix of the lookup key.
+- `All` visits keys in ascending order of the reversed keys, so keys that share a suffix are adjacent.
+- `Put`, `Size`, `Depth` and `String` behave as on `Trie`, and the same concurrency rules apply; `String` shows keys reversed, as they are stored.
+
 ## License
 
 Licensed under the MIT License. See [LICENSE](https://github.com/wzshiming/trie/blob/master/LICENSE) for the full license text.
