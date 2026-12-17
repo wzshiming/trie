@@ -39,8 +39,10 @@ jobs:
       - name: Fuzz
         id: fuzz
         if: matrix.go == 'stable'
-        run: go test -run '^$' -fuzz '^FuzzTrie$' -fuzztime 30s .
+        run: |
+          go test -run '^$' -fuzz '^FuzzTrie$' -fuzztime 30s .
+          go test -run '^$' -fuzz '^FuzzSuffixTrie$' -fuzztime 30s .
 
       - name: Show failing fuzz input
         if: failure() && steps.fuzz.outcome == 'failure'
-        run: cat testdata/fuzz/FuzzTrie/*
+        run: cat testdata/fuzz/*/*
