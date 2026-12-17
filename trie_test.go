@@ -2,7 +2,6 @@ package trie
 
 import (
 	"bytes"
-	"crypto/rand"
 	"fmt"
 	mrand "math/rand"
 	"reflect"
@@ -52,13 +51,24 @@ func BenchmarkTrie_Get2(b *testing.B) {
 	}
 }
 
+// BenchmarkTrie_Put1 puts random 8-byte keys, starting a new trie every
+// 65536 keys so the trie size does not depend on b.N.
 func BenchmarkTrie_Put1(b *testing.B) {
-	mt := NewTrie[[]byte]()
+	r := mrand.New(mrand.NewSource(1))
+	keys := make([][]byte, 1<<16)
+	for i := range keys {
+		keys[i] = make([]byte, 8)
+		r.Read(keys[i])
+	}
 	data := []byte("http")
-	var key [8]byte
+	var mt *Trie[[]byte]
+	b.ReportAllocs()
+	b.ResetTimer()
 	for i := 0; i != b.N; i++ {
-		rand.Read(key[:])
-		mt.Put(key[:], data)
+		if i%len(keys) == 0 {
+			mt = NewTrie[[]byte]()
+		}
+		mt.Put(keys[i%len(keys)], data)
 	}
 }
 

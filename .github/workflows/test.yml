@@ -35,3 +35,12 @@ jobs:
 
       - name: Test
         run: go test -race -cover ./...
+
+      - name: Fuzz
+        id: fuzz
+        if: matrix.go == 'stable'
+        run: go test -run '^$' -fuzz '^FuzzTrie$' -fuzztime 30s .
+
+      - name: Show failing fuzz input
+        if: failure() && steps.fuzz.outcome == 'failure'
+        run: cat testdata/fuzz/FuzzTrie/*
