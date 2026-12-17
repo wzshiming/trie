@@ -63,19 +63,20 @@ func zipShape(zip []byte) []byte {
 	return append([]byte(nil), zip...)
 }
 
-// rootMapping returns an empty mapping with a store of its own, as the root
-// of a trie is once something has been put in it.
-func rootMapping[T any]() *mapping[T] {
-	return &mapping[T]{store: &store[mapping[T]]{}}
+// rootMapping returns an empty mapping with a store of its own, as that of
+// the root of a trie is.
+func rootMapping[T any]() mapping[T] {
+	s := &store[node[T]]{}
+	return mapping[T]{&s.root, s}
 }
 
-// shapeOf returns m as tests write it down, or nil if m is nil.
-func shapeOf[T any](m *mapping[T]) *tmapping[T] {
-	if m == nil {
+// shapeOf returns m as tests write it down, or nil if m has nil children.
+func shapeOf[T any](m mapping[T]) *tmapping[T] {
+	if m.children == nil {
 		return nil
 	}
 	out := &tmapping[T]{}
-	m.each(func(c byte, n *node[T]) bool {
+	m.each(m.store, func(c byte, n *node[T]) bool {
 		out.children = append(out.children, at(c, &tnode[T]{
 			zip:     zipShape(m.zip(n)),
 			data:    n.data,
@@ -88,17 +89,18 @@ func shapeOf[T any](m *mapping[T]) *tmapping[T] {
 }
 
 // rootSuffixMapping is rootMapping for a suffixMapping.
-func rootSuffixMapping[T any]() *suffixMapping[T] {
-	return &suffixMapping[T]{store: &store[suffixMapping[T]]{}}
+func rootSuffixMapping[T any]() suffixMapping[T] {
+	s := &store[node[T]]{}
+	return suffixMapping[T]{&s.root, s}
 }
 
 // suffixShapeOf is shapeOf for a suffixMapping.
-func suffixShapeOf[T any](m *suffixMapping[T]) *tmapping[T] {
-	if m == nil {
+func suffixShapeOf[T any](m suffixMapping[T]) *tmapping[T] {
+	if m.children == nil {
 		return nil
 	}
 	out := &tmapping[T]{}
-	m.each(func(c byte, n *node[T]) bool {
+	m.each(m.store, func(c byte, n *node[T]) bool {
 		out.children = append(out.children, at(c, &tnode[T]{
 			zip:     zipShape(m.zip(n)),
 			data:    n.data,

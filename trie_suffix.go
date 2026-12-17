@@ -1,5 +1,9 @@
 package trie
 
+import (
+	"bytes"
+)
+
 // SuffixTrie is a suffix trie tree implementation, the mirror image of Trie:
 // it matches keys from their end, so Get returns the val of the longest stored
 // key that is a suffix of the lookup key.
@@ -7,11 +11,10 @@ package trie
 // It follows the same concurrency rules as Trie: Put is not safe to run
 // concurrently with any other operation, the read-only ones may run concurrently.
 type SuffixTrie[T any] struct {
-	root  suffixMapping[T]
 	depth int
 	size  int
-	// store holds the bytes the nodes compress and the mappings below the root.
-	store store[suffixMapping[T]]
+	// store holds the nodes, the bytes they compress and the mappings.
+	store store[node[T]]
 }
 
 // NewSuffixTrie returns a new SuffixTrie.
@@ -19,9 +22,14 @@ func NewSuffixTrie[T any]() *SuffixTrie[T] {
 	return &SuffixTrie[T]{}
 }
 
+// mapping returns the mapping of the root.
+func (t *SuffixTrie[T]) mapping() suffixMapping[T] {
+	return suffixMapping[T]{&t.store.root, &t.store}
+}
+
 // String returns format trie in a friendly.
 func (t *SuffixTrie[T]) String() string {
-	return t.root.String()
+	return t.mapping().String()
 }
 
 // All returns an iterator over the keys and values in the trie, in ascending
@@ -32,7 +40,7 @@ func (t *SuffixTrie[T]) String() string {
 func (t *SuffixTrie[T]) All() func(yield func(k []byte, v T) bool) {
 	return func(yield func(k []byte, v T) bool) {
 		buf := make([]byte, t.depth)
-		t.root.walk(buf, len(buf), yield)
+		t.mapping().walk(buf, len(buf), yield)
 	}
 }
 
@@ -41,10 +49,7 @@ func (t *SuffixTrie[T]) Put(key []byte, val T) (finish bool) {
 	if len(key) == 0 {
 		return false
 	}
-	if t.root.store == nil {
-		t.root.store = &t.store
-	}
-	if t.root.put(key, val) {
+	if t.mapping().put(key, val) {
 		t.size++
 	}
 	if t.depth < len(key) {
@@ -58,7 +63,43 @@ func (t *SuffixTrie[T]) Put(key []byte, val T) (finish bool) {
 // whether any stored key matched, and if none did, val is the zero value and
 // n is 0.
 func (t *SuffixTrie[T]) Get(key []byte) (val T, n int, ok bool) {
-	return t.root.get(key)
+	s := &t.store
+	m := &s.root
+	// match is the node where the longest stored key matched so far ends,
+	// and left how much of key is left before it. Holding the node rather
+	// than its data and length leaves the loop fewer values to keep.
+	var match *node[T]
+	left := 0
+	rest := key
+	for len(rest) != 0 {
+		last := len(rest) - 1
+		// This is m.child, written out: it is too big for the compiler to
+		// inline, and the call would be a good part of a short lookup.
+		i, found := m.index(rest[last])
+		if !found {
+			break
+		}
+		child := s.nodes.elem(m.nodes, i)
+		rest = rest[:last]
+		if child.zipLen != 0 {
+			zip := s.bytes[child.zip : child.zip+uint64(child.zipLen)]
+			if !bytes.HasSuffix(rest, zip) {
+				break
+			}
+			rest = rest[:len(rest)-len(zip)]
+		}
+		if child.has {
+			match, left = child, len(rest)
+		}
+		if child.mapping == 0 {
+			break
+		}
+		m = s.mappings.at(child.mapping)
+	}
+	if match == nil {
+		return val, 0, false
+	}
+	return match.data, len(key) - left, true
 }
 
 // Size returns the size of the trie.

@@ -34,6 +34,8 @@ func Test_nodeLayout(t *testing.T) {
 		reflect.TypeOf(node[int]{}),
 		reflect.TypeOf(node[struct{}]{}),
 		reflect.TypeOf(node[[4]uint64]{}),
+		// The children in a store hold no pointer whatever the nodes hold.
+		reflect.TypeOf(children[node[*int]]{}),
 	} {
 		if hasPointers(typ) {
 			t.Errorf("%v holds a pointer", typ)
@@ -54,8 +56,7 @@ func Test_nodeLayout(t *testing.T) {
 		{"node[bool]", unsafe.Sizeof(node[bool]{}), 16},
 		{"node[struct{}]", unsafe.Sizeof(node[struct{}]{}), 16},
 		{"node[string]", unsafe.Sizeof(node[string]{}), 32},
-		{"mapping[int]", unsafe.Sizeof(mapping[int]{}), 64},
-		{"suffixMapping[int]", unsafe.Sizeof(suffixMapping[int]{}), 64},
+		{"children[node[int]]", unsafe.Sizeof(children[node[int]]{}), 40},
 	}
 	for _, s := range sizes {
 		if s.got != s.want {
@@ -67,7 +68,7 @@ func Test_nodeLayout(t *testing.T) {
 func Test_mapping_split(t *testing.T) {
 	got := rootMapping[[]byte]()
 	got.put([]byte{0, 1, 2, 3, 4, 5}, []byte{1})
-	got.split(got.child(0), 3)
+	got.split(0, 3)
 	want1 := mappingOf(
 		at(0, &tnode[[]byte]{zip: []byte{1, 2, 3}, mapping: mappingOf(
 			at(4, &tnode[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
@@ -77,7 +78,7 @@ func Test_mapping_split(t *testing.T) {
 		t.Errorf("split() = %s, want %s", shapeOf(got), want1)
 	}
 
-	got.split(got.child(0), 2)
+	got.split(0, 2)
 	want2 := mappingOf(
 		at(0, &tnode[[]byte]{zip: []byte{1, 2}, mapping: mappingOf(
 			at(3, &tnode[[]byte]{mapping: mappingOf(
@@ -89,7 +90,7 @@ func Test_mapping_split(t *testing.T) {
 		t.Errorf("split() = %s, want %s", shapeOf(got), want2)
 	}
 
-	got.split(got.child(0), 2)
+	got.split(0, 2)
 	if !reflect.DeepEqual(shapeOf(got), want2) {
 		t.Errorf("split() at the whole zip = %s, want %s", shapeOf(got), want2)
 	}
@@ -98,7 +99,7 @@ func Test_mapping_split(t *testing.T) {
 func Test_suffixMapping_split(t *testing.T) {
 	got := rootSuffixMapping[[]byte]()
 	got.put([]byte{1, 2, 3, 4, 5, 0}, []byte{1})
-	got.split(got.child(0), 3)
+	got.split(0, 3)
 	want1 := mappingOf(
 		at(0, &tnode[[]byte]{zip: []byte{3, 4, 5}, mapping: mappingOf(
 			at(2, &tnode[[]byte]{zip: []byte{1}, data: []byte{1}, has: true}),
@@ -108,7 +109,7 @@ func Test_suffixMapping_split(t *testing.T) {
 		t.Errorf("split() = %s, want %s", suffixShapeOf(got), want1)
 	}
 
-	got.split(got.child(0), 2)
+	got.split(0, 2)
 	want2 := mappingOf(
 		at(0, &tnode[[]byte]{zip: []byte{4, 5}, mapping: mappingOf(
 			at(3, &tnode[[]byte]{mapping: mappingOf(
@@ -120,7 +121,7 @@ func Test_suffixMapping_split(t *testing.T) {
 		t.Errorf("split() = %s, want %s", suffixShapeOf(got), want2)
 	}
 
-	got.split(got.child(0), 2)
+	got.split(0, 2)
 	if !reflect.DeepEqual(suffixShapeOf(got), want2) {
 		t.Errorf("split() at the whole zip = %s, want %s", suffixShapeOf(got), want2)
 	}
@@ -231,7 +232,7 @@ func TestSuffixTrie_LongKeys(t *testing.T) {
 		mirror.Put(reversed(k), i)
 		ref[string(k)] = i
 	}
-	if !mirrored(shapeOf(&mirror.root), suffixShapeOf(&mt.root)) {
+	if !mirrored(shapeOf(mirror.mapping()), suffixShapeOf(mt.mapping())) {
 		t.Fatalf("mapping is not the mirror image of that of the trie of the reversed keys")
 	}
 	got, _ := suffixAll(mt)

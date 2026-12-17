@@ -2,72 +2,118 @@ package trie
 
 import (
 	"math"
-	"math/bits"
 )
 
-// store holds what a trie keeps below its root: the bytes its nodes compress,
-// and its mappings, of type M, which nodes refer to by number.
-type store[M any] struct {
+// store holds what a trie is made of: the bytes its nodes compress; the
+// children of its root, and those of the nodes below it, which a node refers
+// to by number; and the nodes themselves, of type N, in the blocks that
+// children refer to by index.
+//
+// None of them holds a pointer, unless N does: however large the trie, the
+// garbage collector has only the bytes and the few chunks of the mappings
+// and of the nodes to mark.
+type store[N any] struct {
 	bytes    []byte
-	mappings slab[M]
+	root     children[N]
+	mappings slab[children[N]]
+	nodes    arena[N]
 }
 
 // addBytes appends b to the stored bytes and returns the offset it starts at.
-func (s *store[M]) addBytes(b []byte) uint64 {
+func (s *store[N]) addBytes(b []byte) uint64 {
 	off := uint64(len(s.bytes))
 	s.bytes = append(s.bytes, b...)
 	return off
 }
 
-// slabShift sets the largest chunk of a slab to 1<<slabShift elements.
-const slabShift = 10
+// packIdle sets how many nodes may be idle, in blocks that children outgrew
+// and none took up, before the store packs them: one for each packIdle in use.
+const packIdle = 4
 
-// slab holds elements numbered from 1 in the order they are added. An element
-// never moves, so a pointer to one stays valid as more are added.
+// packFor is called before a block of the class is allocated for nodes. If
+// the arena has to add a chunk for it while more nodes are idle than packIdle
+// allows, it packs the nodes instead: a pointer to a node is not valid after
+// that.
+func (s *store[N]) packFor(class uint8) {
+	a := &s.nodes
+	if a.idle > (a.held-a.idle)/packIdle && !a.fits(class) {
+		s.pack()
+	}
+}
+
+// pack moves the nodes to a new arena, where the blocks in use lie one after
+// another with none free between them, and leaves the old one to the garbage
+// collector. It moves every node in use; packFor has it do so only when a
+// quarter as many were left idle since the last time, which is four nodes
+// moved, at most, for each that a block was released with.
+func (s *store[N]) pack() {
+	from := &s.nodes
+	var to arena[N]
+	if used := from.held - from.idle; used != 0 {
+		to.extend(used)
+	}
+	s.root.move(from, &to)
+	for _, chunk := range s.mappings.chunks {
+		for i := range chunk {
+			chunk[i].move(from, &to)
+		}
+	}
+	s.nodes = to
+}
+
+// slabShift sets the largest chunk of a slab to 1<<slabShift elements, and
+// slabMask is the bits of a number that are the place in the chunk. slabMax
+// is how many elements a slab holds at most: those of as many chunks as a
+// number can name, of which the first slabShift are smaller.
+const (
+	slabShift = 10
+	slabMask  = 1<<slabShift - 1
+	slabMax   = slabMask + (math.MaxUint32>>slabShift-slabShift)<<slabShift
+)
+
+// slab holds elements, each known by a number that is not 0, in the order
+// they are added. An element never moves, so a pointer to one stays valid as
+// more are added.
 //
 // It keeps them in chunks that double in size from one element up to
-// 1<<slabShift elements, then stay that size: a small slab stays small, a
-// large one allocates rarely, and finding an element by its number takes no
-// more than a few instructions and the load of its chunk.
+// 1<<slabShift elements, then stay that size: a small slab stays small, and
+// a large one allocates rarely. A number is that of the chunk above its low
+// slabShift bits, and the place in the chunk in those, so finding an element
+// takes no computing but the load of its chunk.
 type slab[E any] struct {
+	// chunks hold the elements, each as long as those added to it. The
+	// first holds none, so that no element is numbered 0.
 	chunks [][]E
-	len    uint32
+	// len is how many elements there are.
+	len uint32
 }
 
 // add appends a zero element and returns its number and a pointer to it.
 func (s *slab[E]) add() (uint32, *E) {
-	if s.len == math.MaxUint32 {
+	if s.len == slabMax {
 		panic("trie: too many mappings")
 	}
-	s.len++
-	c, off := slabLocate(s.len)
-	if int(c) == len(s.chunks) {
+	c := len(s.chunks) - 1
+	if c < 1 || len(s.chunks[c]) == cap(s.chunks[c]) {
+		if c < 0 {
+			// The chunk that holds nothing, and room for the first few.
+			s.chunks = make([][]E, 1, 4)
+			c = 0
+		}
 		size := 1 << slabShift
 		if c < slabShift {
 			size = 1 << c
 		}
-		s.chunks = append(s.chunks, make([]E, size))
+		s.chunks = append(s.chunks, make([]E, 0, size))
+		c++
 	}
-	return s.len, &s.chunks[c][off]
+	off := len(s.chunks[c])
+	s.chunks[c] = s.chunks[c][:off+1]
+	s.len++
+	return uint32(c)<<slabShift | uint32(off), &s.chunks[c][off]
 }
 
 // at returns the element numbered i, which must have been added.
 func (s *slab[E]) at(i uint32) *E {
-	c, off := slabLocate(i)
-	return &s.chunks[c][off]
-}
-
-// slabLocate returns the chunk that holds the element numbered i, i >= 1,
-// and its offset in that chunk.
-//
-// Chunk c up to slabShift holds 1<<c elements, those numbered from 1<<c, so
-// the highest set bit of i names its chunk. Each chunk after it holds
-// 1<<slabShift elements, from 2<<slabShift on.
-func slabLocate(i uint32) (chunk, off uint32) {
-	if i < 2<<slabShift {
-		chunk = uint32(bits.Len32(i)) - 1
-		return chunk, i - 1<<chunk
-	}
-	i -= 2 << slabShift
-	return slabShift + 1 + i>>slabShift, i & (1<<slabShift - 1)
+	return &s.chunks[i>>slabShift][i&slabMask]
 }

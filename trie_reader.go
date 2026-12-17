@@ -13,7 +13,7 @@ func (t *Trie[T]) MatchWithReader(r io.Reader) (handler T, prefix []byte, err er
 	if t.Size() == 0 {
 		return handler, nil, ErrNotFound
 	}
-	c := cursor[T]{m: &t.root}
+	c := cursor[T]{m: t.mapping()}
 	off := 0
 	prefix = make([]byte, t.Depth())
 	for {
@@ -42,8 +42,8 @@ func (t *Trie[T]) MatchWithReader(r io.Reader) (handler T, prefix []byte, err er
 // however the input is split across reads.
 type cursor[T any] struct {
 	// m holds node, or when node is nil the children to try for the
-	// next byte; nil once no stored key can extend the input.
-	m *mapping[T]
+	// next byte; it has nil children once no stored key can extend the input.
+	m mapping[T]
 	// node is the child whose zip is partially matched, or nil between nodes.
 	node *node[T]
 	// zip is the zip of node, and matched how many of its bytes have matched.
@@ -58,18 +58,18 @@ type cursor[T any] struct {
 func (c *cursor[T]) feed(input []byte) {
 	for _, b := range input {
 		if c.node == nil {
-			if c.m == nil {
+			if c.m.children == nil {
 				return
 			}
-			c.node = c.m.child(b)
+			c.node = c.m.child(c.m.store, b)
 			if c.node == nil {
-				c.m = nil
+				c.m = mapping[T]{}
 				return
 			}
 			c.zip, c.matched = c.m.zip(c.node), 0
 		} else {
 			if c.zip[c.matched] != b {
-				c.m, c.node = nil, nil
+				c.m, c.node = mapping[T]{}, nil
 				return
 			}
 			c.matched++
@@ -84,7 +84,8 @@ func (c *cursor[T]) feed(input []byte) {
 }
 
 // more reports whether a stored key strictly extends the input fed so far.
-// A non-nil m always holds a child: mappings are only created to hold one.
+// The children of m, if not nil, always hold a child: mappings are only
+// created to hold one.
 func (c *cursor[T]) more() bool {
-	return c.node != nil || c.m != nil
+	return c.node != nil || c.m.children != nil
 }
