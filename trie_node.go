@@ -7,7 +7,7 @@ const maxZip = 1<<16 - 1
 // node is a child in a mapping of a trie or a suffix trie. It holds no pointer
 // of its own, only the data's if T has one: it refers to its zip and to its
 // children by where they are in the store of its mapping. So the garbage
-// collector need not scan the arrays of nodes, most of a trie, when T holds
+// collector need not scan the blocks of nodes, most of a trie, when T holds
 // no pointer; and a node takes 15 bytes besides its data, before padding:
 // 24 in all with an int.
 type node[T any] struct {

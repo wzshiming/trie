@@ -107,7 +107,8 @@ func Test_suffixMapping_put_2(t *testing.T) {
 }
 
 func Test_suffixMapping_get(t *testing.T) {
-	got := rootSuffixMapping[[]byte]()
+	mt := NewSuffixTrie[[]byte]()
+	got := mt.mapping()
 	got.put([]byte{3, 2, 1}, []byte{3})
 	got.put([]byte{5, 4, 3, 2, 1}, []byte{5})
 	got.put([]byte{1}, []byte{1})
@@ -153,12 +154,12 @@ func Test_suffixMapping_get(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.key), func(t *testing.T) {
-			val, n, ok := got.get(tt.key)
+			val, n, ok := mt.Get(tt.key)
 			if ok != tt.ok {
-				t.Errorf("get() ok = %v, want %v", ok, tt.ok)
+				t.Errorf("Get() ok = %v, want %v", ok, tt.ok)
 			}
 			if !bytes.Equal(val, tt.val) {
-				t.Errorf("get() val = %v, want %v", val, tt.val)
+				t.Errorf("Get() val = %v, want %v", val, tt.val)
 			}
 			wantN := 0
 			if tt.ok {
@@ -166,7 +167,7 @@ func Test_suffixMapping_get(t *testing.T) {
 				wantN = map[byte]int{1: 1, 3: 3, 5: 5, 9: 7}[tt.val[0]]
 			}
 			if n != wantN {
-				t.Errorf("get() n = %d, want %d", n, wantN)
+				t.Errorf("Get() n = %d, want %d", n, wantN)
 			}
 		})
 	}

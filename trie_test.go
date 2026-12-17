@@ -442,6 +442,7 @@ func BenchmarkTrie_AllLarge(b *testing.B) {
 func BenchmarkTrie_BuildLarge(b *testing.B) {
 	keys := pathKeys(100000)
 	b.ReportAllocs()
+	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		pathTrie(keys)
 	}
@@ -507,6 +508,10 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 		ref := map[string]int{}
 		depth := 0
 		for i, k := range keys {
+			if seed%2 == 1 {
+				// Every other trie has to move its nodes for each block it allocates.
+				tighten(&mt.store)
+			}
 			mt.Put(k, vals[i])
 			ref[string(k)] = vals[i]
 			if len(k) > depth {
@@ -517,6 +522,7 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 		if mt.Size() != len(ref) || mt.Depth() != depth {
 			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
 		}
+		checkStore(t, &mt.store)
 		var want []string
 		for k := range ref {
 			want = append(want, k)

@@ -104,7 +104,8 @@ func Test_mapping_put_2(t *testing.T) {
 }
 
 func Test_mapping_get(t *testing.T) {
-	got := rootMapping[[]byte]()
+	mt := NewTrie[[]byte]()
+	got := mt.mapping()
 	got.put([]byte{1, 2, 3}, []byte{3})
 	got.put([]byte{1, 2, 3, 4, 5}, []byte{5})
 	got.put([]byte{1, 2, 3, 4, 5, 6}, []byte{6})
@@ -162,12 +163,12 @@ func Test_mapping_get(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.key), func(t *testing.T) {
-			val, n, ok := got.get(tt.key)
+			val, n, ok := mt.Get(tt.key)
 			if ok != tt.ok {
-				t.Errorf("get() ok = %v, want %v", ok, tt.ok)
+				t.Errorf("Get() ok = %v, want %v", ok, tt.ok)
 			}
 			if !bytes.Equal(val, tt.val) {
-				t.Errorf("get() val = %v, want %v", val, tt.val)
+				t.Errorf("Get() val = %v, want %v", val, tt.val)
 			}
 			// Each value is one byte, the length of the key it was put with.
 			wantN := 0
@@ -175,7 +176,7 @@ func Test_mapping_get(t *testing.T) {
 				wantN = int(tt.val[0])
 			}
 			if n != wantN {
-				t.Errorf("get() n = %d, want %d", n, wantN)
+				t.Errorf("Get() n = %d, want %d", n, wantN)
 			}
 			if len(tt.key) == 0 {
 				return

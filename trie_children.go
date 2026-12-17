@@ -7,17 +7,27 @@ import (
 // children is the children of a trie node, keyed by the byte that leads to each.
 // N is the node type.
 //
-// They are stored sparsely: bitmap marks which bytes have a child,
-// and nodes holds those children in ascending byte order.
+// They are stored sparsely: bitmap marks which bytes have a child, and a
+// block of an arena holds those children in ascending byte order.
 // The children are held by value, so reaching one costs no pointer hop
-// and adding one costs no allocation of its own; a pointer to a child is
-// valid only until the next setChild on the same children.
+// and adding one costs no allocation of its own. A pointer to a child is
+// valid only until a child is next added in the same store: its own children
+// may then move to a larger block, and the store may pack all its nodes.
+//
+// It holds no pointer: the methods that reach the children take the store
+// whose arena they are in, which must be the same one every time, and which
+// must hold the children themselves, as its root or among its mappings, so
+// that it finds them when it packs the nodes.
 type children[N any] struct {
 	bitmap [4]uint64
-	nodes  []N
+	// nodes is the block of the arena that holds the children, or 0 until
+	// they have one; class is its class, and len how many children there are.
+	nodes uint32
+	len   uint16
+	class uint8
 }
 
-// index returns the position in nodes of the child for c, and whether it exists.
+// index returns the position in the block of the child for c, and whether it exists.
 func (ch *children[N]) index(c byte) (int, bool) {
 	word, bit := c>>6, uint64(1)<<(c&63)
 	i := bits.OnesCount64(ch.bitmap[word] & (bit - 1))
@@ -27,51 +37,84 @@ func (ch *children[N]) index(c byte) (int, bool) {
 	return i, ch.bitmap[word]&bit != 0
 }
 
+// cap returns how many children the block has room for.
+func (ch *children[N]) cap() int {
+	if ch.nodes == 0 {
+		return 0
+	}
+	return int(blockCaps[ch.class])
+}
+
 // child returns the child for c, or nil.
-func (ch *children[N]) child(c byte) *N {
-	if ch.bitmap[c>>6]&(uint64(1)<<(c&63)) == 0 {
+func (ch *children[N]) child(s *store[N], c byte) *N {
+	i, ok := ch.index(c)
+	if !ok {
 		return nil
 	}
-	i, _ := ch.index(c)
-	return &ch.nodes[i]
+	return s.nodes.elem(ch.nodes, i)
 }
 
-// setChild sets the child for c, inserting it in byte order if absent.
-func (ch *children[N]) setChild(c byte, n N) {
+// setChild sets the child for c, inserting it in byte order if absent, which
+// may move nodes of the store: see grow.
+func (ch *children[N]) setChild(s *store[N], c byte, n N) {
 	i, ok := ch.index(c)
 	if ok {
-		ch.nodes[i] = n
+		*s.nodes.elem(ch.nodes, i) = n
 		return
 	}
-	ch.bitmap[c>>6] |= uint64(1) << (c & 63)
-	if len(ch.nodes) == cap(ch.nodes) {
-		ch.grow(len(ch.nodes) + len(ch.nodes)/4 + 1)
+	if int(ch.len) == ch.cap() {
+		// The next class up: a quarter more room, not double as append
+		// would make it.
+		ch.grow(s, int(ch.len)+1)
 	}
-	ch.nodes = ch.nodes[:len(ch.nodes)+1]
-	copy(ch.nodes[i+1:], ch.nodes[i:])
-	ch.nodes[i] = n
+	ch.bitmap[c>>6] |= uint64(1) << (c & 63)
+	ch.len++
+	nodes := s.nodes.run(ch.nodes, int(ch.len))
+	copy(nodes[i+1:], nodes[i:])
+	nodes[i] = n
 }
 
-// grow sets the capacity of nodes to n, at most 256.
-//
-// setChild grows nodes by a quarter, not by doubling as append does:
-// a child is held by value, so each spare slot costs a whole node.
-func (ch *children[N]) grow(n int) {
-	if n > 256 {
-		n = 256
+// grow moves the children to a block with room for n of them, at most 256.
+// The store may pack its nodes to make that room: a pointer to any of them
+// is not valid after it.
+func (ch *children[N]) grow(s *store[N], n int) {
+	class := blockClass(n)
+	if ch.nodes != 0 && s.nodes.alone(ch.nodes, ch.class) {
+		s.nodes.swell(ch.nodes, class)
+		ch.class = class
+		return
 	}
-	nodes := make([]N, len(ch.nodes), n)
-	copy(nodes, ch.nodes)
-	ch.nodes = nodes
+	s.packFor(class)
+	at, class := s.nodes.alloc(class)
+	if ch.nodes != 0 {
+		copy(s.nodes.run(at, int(ch.len)), s.nodes.run(ch.nodes, int(ch.len)))
+		s.nodes.release(ch.nodes, ch.class)
+	}
+	ch.nodes, ch.class = at, class
+}
+
+// move moves the children from their block in one arena to a new one, of the
+// same class, cut from another.
+func (ch *children[N]) move(from, to *arena[N]) {
+	if ch.nodes == 0 {
+		return
+	}
+	at := to.cut(uint32(blockCaps[ch.class]))
+	copy(to.run(at, int(ch.len)), from.run(ch.nodes, int(ch.len)))
+	ch.nodes = at
 }
 
 // each calls f for every child in ascending byte order until f returns false,
 // and reports whether it visited every child.
-func (ch *children[N]) each(f func(c byte, n *N) bool) bool {
+func (ch *children[N]) each(s *store[N], f func(c byte, n *N) bool) bool {
+	if ch.len == 0 {
+		return true
+	}
+	nodes := s.nodes.run(ch.nodes, int(ch.len))
 	i := 0
 	for word, w := range ch.bitmap {
 		for ; w != 0; w &= w - 1 {
-			if !f(byte(word<<6|bits.TrailingZeros64(w)), &ch.nodes[i]) {
+			if !f(byte(word<<6|bits.TrailingZeros64(w)), &nodes[i]) {
 				return false
 			}
 			i++

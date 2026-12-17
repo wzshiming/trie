@@ -1,12 +1,15 @@
 package trie
 
+import (
+	"bytes"
+)
+
 // Trie is a trie tree implementation.
 type Trie[T any] struct {
-	root  mapping[T]
 	depth int
 	size  int
-	// store holds the bytes the nodes compress and the mappings below the root.
-	store store[mapping[T]]
+	// store holds the nodes, the bytes they compress and the mappings.
+	store store[node[T]]
 }
 
 // NewTrie returns a new Trie.
@@ -14,9 +17,14 @@ func NewTrie[T any]() *Trie[T] {
 	return &Trie[T]{}
 }
 
+// mapping returns the mapping of the root.
+func (t *Trie[T]) mapping() mapping[T] {
+	return mapping[T]{&t.store.root, &t.store}
+}
+
 // String returns format trie in a friendly.
 func (t *Trie[T]) String() string {
-	return t.root.String()
+	return t.mapping().String()
 }
 
 // All returns an iterator over the keys and values in the trie, in ascending
@@ -26,7 +34,7 @@ func (t *Trie[T]) String() string {
 func (t *Trie[T]) All() func(yield func(k []byte, v T) bool) {
 	return func(yield func(k []byte, v T) bool) {
 		buf := make([]byte, 0, t.depth)
-		t.root.walk(buf, yield)
+		t.mapping().walk(buf, yield)
 	}
 }
 
@@ -35,10 +43,7 @@ func (t *Trie[T]) Put(key []byte, val T) (finish bool) {
 	if len(key) == 0 {
 		return false
 	}
-	if t.root.store == nil {
-		t.root.store = &t.store
-	}
-	if t.root.put(key, val) {
+	if t.mapping().put(key, val) {
 		t.size++
 	}
 	if t.depth < len(key) {
@@ -51,7 +56,42 @@ func (t *Trie[T]) Put(key []byte, val T) (finish bool) {
 // its length n, so that key[:n] is that stored key; ok reports whether any
 // stored key matched, and if none did, val is the zero value and n is 0.
 func (t *Trie[T]) Get(key []byte) (val T, n int, ok bool) {
-	return t.root.get(key)
+	s := &t.store
+	m := &s.root
+	// match is the node where the longest stored key matched so far ends,
+	// and left how much of key is left after it. Holding the node rather
+	// than its data and length leaves the loop fewer values to keep.
+	var match *node[T]
+	left := 0
+	rest := key
+	for len(rest) != 0 {
+		// This is m.child, written out: it is too big for the compiler to
+		// inline, and the call would be a good part of a short lookup.
+		i, found := m.index(rest[0])
+		if !found {
+			break
+		}
+		child := s.nodes.elem(m.nodes, i)
+		rest = rest[1:]
+		if child.zipLen != 0 {
+			zip := s.bytes[child.zip : child.zip+uint64(child.zipLen)]
+			if !bytes.HasPrefix(rest, zip) {
+				break
+			}
+			rest = rest[len(zip):]
+		}
+		if child.has {
+			match, left = child, len(rest)
+		}
+		if child.mapping == 0 {
+			break
+		}
+		m = s.mappings.at(child.mapping)
+	}
+	if match == nil {
+		return val, 0, false
+	}
+	return match.data, len(key) - left, true
 }
 
 // Size returns the size of the trie.
