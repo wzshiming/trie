@@ -1,13 +1,12 @@
 package trie
 
 import (
-	"fmt"
+	"errors"
 	"io"
 )
 
-var (
-	ErrNotFound = fmt.Errorf("not found")
-)
+// ErrNotFound is returned by MatchWithReader when no stored key is a prefix of the data read.
+var ErrNotFound = errors.New("trie: not found")
 
 // MatchWithReader returns most matching handler and prefix bytes data to use for the given reader.
 func (t *Trie[T]) MatchWithReader(r io.Reader) (handler T, prefix []byte, err error) {

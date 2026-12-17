@@ -71,14 +71,23 @@ func Test_mapping_children(t *testing.T) {
 		}
 	}
 	next := 0
-	m.each(func(c byte, n *node[int]) {
+	all := m.each(func(c byte, n *node[int]) bool {
 		if int(c) != next || n != nodes[c] {
 			t.Errorf("each() = %d, %v want %d, %v", c, n, next, nodes[next])
 		}
 		next++
+		return true
 	})
-	if next != 256 {
-		t.Errorf("each() visited %d children want 256", next)
+	if next != 256 || !all {
+		t.Errorf("each() visited %d children and returned %v want 256, true", next, all)
+	}
+	visited := 0
+	all = m.each(func(c byte, n *node[int]) bool {
+		visited++
+		return c != 100
+	})
+	if visited != 101 || all {
+		t.Errorf("each() stopping at 100 visited %d children and returned %v want 101, false", visited, all)
 	}
 	replaced := &node[int]{data: -1}
 	m.setChild(200, replaced)
@@ -208,7 +217,7 @@ func Test_mapping_get(t *testing.T) {
 		{[]byte{1, 2, 3, 4, 5, 6, 7}, nil, []byte{6}, current6, true, true},
 		{[]byte{1, 2, 3, 4, 5, 6, 8}, nil, []byte{6}, current6, true, false},
 		{[]byte{1, 2, 3, 4, 5, 6, 7, 8}, nil, []byte{8}, current7.child(7).mapping, true, false},
-		{[]byte{1, 2, 3, 4, 5, 6, 7, 8, 9}, nil, []byte{8}, nil, true, false},
+		{[]byte{1, 2, 3, 4, 5, 6, 7, 8, 9}, nil, []byte{8}, current7.child(7).mapping, true, false},
 		{[]byte{1, 2, 3, 4, 5, 6, 7, 9, 9}, nil, []byte{9}, current7.child(7).mapping, true, false},
 	}
 	for _, tt := range tests {
