@@ -1,5 +1,6 @@
 # trie
 
+[![Test](https://github.com/wzshiming/trie/actions/workflows/test.yml/badge.svg)](https://github.com/wzshiming/trie/actions/workflows/test.yml)
 [![GoDoc](https://godoc.org/github.com/wzshiming/trie?status.svg)](https://godoc.org/github.com/wzshiming/trie)
 [![GitHub license](https://img.shields.io/github/license/wzshiming/trie.svg)](https://github.com/wzshiming/trie/blob/master/LICENSE)
 
