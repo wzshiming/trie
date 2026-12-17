@@ -6,6 +6,7 @@ import (
 	mrand "math/rand"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func ExampleSuffixTrie() {
 	mt.Put([]byte(".example.com"), "example")
 
 	for _, host := range []string{"www.example.com", "golang.com", "example.org"} {
-		val, ok := mt.Get([]byte(host))
+		val, _, ok := mt.Get([]byte(host))
 		fmt.Printf("%s: %q %v\n", host, val, ok)
 	}
 	// Output:
@@ -25,7 +26,11 @@ func ExampleSuffixTrie() {
 }
 
 func reversed(s []byte) []byte {
-	return appendReversed(nil, s)
+	out := make([]byte, len(s))
+	for i, c := range s {
+		out[len(s)-1-i] = c
+	}
+	return out
 }
 
 func suffixTrie(keys ...string) *SuffixTrie[int] {
@@ -95,7 +100,7 @@ func TestSuffixTrie_Get(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.data, func(t *testing.T) {
-			got, ok := mt.Get([]byte(tt.data))
+			got, _, ok := mt.Get([]byte(tt.data))
 			if got != tt.want || ok != tt.ok {
 				t.Errorf("Get(%q) = %q, %v want %q, %v", tt.data, got, ok, tt.want, tt.ok)
 			}
@@ -108,7 +113,7 @@ func TestSuffixTrie_PutEmpty(t *testing.T) {
 	if mt.Put(nil, 1) || mt.Put([]byte{}, 1) {
 		t.Error("Put of an empty key = true want false")
 	}
-	if _, ok := mt.Get(nil); ok || mt.Size() != 0 || mt.Depth() != 0 {
+	if _, _, ok := mt.Get(nil); ok || mt.Size() != 0 || mt.Depth() != 0 {
 		t.Errorf("after empty puts Get(nil) ok = %v, Size() = %d, Depth() = %d want false, 0, 0", ok, mt.Size(), mt.Depth())
 	}
 }
@@ -118,7 +123,7 @@ func TestSuffixTrie_PutOverwrite(t *testing.T) {
 	if !mt.Put([]byte("bc"), -1) {
 		t.Error(`Put("bc") = false want true`)
 	}
-	if got, ok := mt.Get([]byte("xbc")); !ok || got != -1 {
+	if got, _, ok := mt.Get([]byte("xbc")); !ok || got != -1 {
 		t.Errorf(`Get("xbc") = %v, %v want -1, true`, got, ok)
 	}
 	if mt.Size() != 3 || mt.Depth() != 3 {
@@ -136,7 +141,7 @@ func TestSuffixTrie_PutCopiesKey(t *testing.T) {
 	mt.Put([]byte("q"), 3)
 	want := map[string]bool{"abcd": true, "xycd": true, "q": true, "Zycd": false, "cd": false}
 	for key, wantOK := range want {
-		if _, ok := mt.Get([]byte(key)); ok != wantOK {
+		if _, _, ok := mt.Get([]byte(key)); ok != wantOK {
 			t.Errorf("Get(%q) ok = %v want %v", key, ok, wantOK)
 		}
 	}
@@ -172,19 +177,58 @@ func TestSuffixTrie_All(t *testing.T) {
 	})
 }
 
-func TestSuffixTrie_String(t *testing.T) {
-	t.Log(suffixTrie(".com", ".example.com", ".org").String())
+func TestSuffixTrie_Mapping(t *testing.T) {
+	mt := suffixTrie(".com", ".example.com", "www.example.com")
+	root := mt.Mapping()
+	if got, want := root.String(), mt.String(); got != want {
+		t.Errorf("Mapping().String() = %q want %q", got, want)
+	}
+
+	// Each stored key ends in the mapping reached through the one before it.
+	_, com, _ := mt.Get([]byte(".com"))
+	_, example, _ := mt.Get([]byte(".example.com"))
+	_, www, _ := mt.Get([]byte("www.example.com"))
+	if com != root || example == nil || example == com || www == nil || www == example {
+		t.Fatalf("Get() currents = %p, %p, %p with root %p, want the root then two deeper mappings", com, example, www, root)
+	}
+
+	tests := []struct {
+		key     string
+		val     int
+		current *SuffixMapping[int]
+		ok      bool
+	}{
+		{"golang.com", 0, com, true},
+		{"wwwexample.com", 0, com, true},
+		{"api.example.com", 1, example, true},
+		{"ww.example.com", 1, example, true},
+		{"a.www.example.com", 2, www, true},
+		{"example.org", 0, nil, false},
+		{"", 0, nil, false},
+	}
+	for _, tt := range tests {
+		val, current, ok := root.Get([]byte(tt.key))
+		if val != tt.val || current != tt.current || ok != tt.ok {
+			t.Errorf("Mapping().Get(%q) = %d, %p, %v want %d, %p, %v", tt.key, val, current, ok, tt.val, tt.current, tt.ok)
+		}
+	}
+
+	// A current matches keys from the node it holds, without the ".com" that led to it.
+	if val, current, ok := example.Get([]byte(".example")); val != 1 || current != example || !ok {
+		t.Errorf(`current of ".example.com" Get(".example") = %d, %p, %v want 1, %p, true`, val, current, ok, example)
+	}
+	if val, current, ok := example.Get([]byte("www.example")); val != 2 || current != www || !ok {
+		t.Errorf(`current of ".example.com" Get("www.example") = %d, %p, %v want 2, %p, true`, val, current, ok, www)
+	}
 }
 
-func Test_bytesDiffReversed(t *testing.T) {
-	r := mrand.New(mrand.NewSource(1))
-	for i := 0; i < 1000; i++ {
-		a, b := randomKey(r, 6), randomKey(r, 6)
-		if r.Intn(3) == 0 {
-			b = append(append([]byte(nil), a[:r.Intn(len(a)+1)]...), b[:r.Intn(len(b)+1)]...)
-		}
-		if got, want := bytesDiffReversed(a, reversed(b)), bytesDiff(a, b); got != want {
-			t.Fatalf("bytesDiffReversed(%q, reversed(%q)) = %d want %d", a, b, got, want)
+func TestSuffixTrie_String(t *testing.T) {
+	got := suffixTrie(".com", ".example.com", ".org").String()
+	t.Log(got)
+	// Keys are shown as they were put, not as they are walked.
+	for _, key := range []string{".com", ".example.com", ".org"} {
+		if want := fmt.Sprintf("key:  %v %q\n", []byte(key), key); !strings.Contains(got, want) {
+			t.Errorf("String() does not contain %q", want)
 		}
 	}
 }
@@ -220,9 +264,9 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 		if mt.Size() != len(ref) || mt.Depth() != depth {
 			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
 		}
-		// A suffix trie is node for node the trie of the reversed keys.
-		if !reflect.DeepEqual(&mt.mapping, &mirror.mapping) {
-			t.Fatalf("seed %d: mapping = %s want %s", seed, &mt.mapping, &mirror.mapping)
+		// A suffix trie is node for node the mirror image of the trie of the reversed keys.
+		if !mirrored(&mirror.mapping, &mt.mapping) {
+			t.Fatalf("seed %d: mapping = %s want the mirror image of %s", seed, &mt.mapping, &mirror.mapping)
 		}
 		var want []string
 		for k := range ref {
@@ -244,10 +288,19 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 		// randomQueries extends keys at their end; reversing makes them share suffixes instead.
 		for _, q := range randomQueries(r, keys) {
 			for _, q := range [][]byte{q, reversed(q)} {
-				val, ok := mt.Get(q)
+				val, current, ok := mt.Get(q)
 				wantVal, wantOK := refLongestSuffix(ref, q)
 				if val != wantVal || ok != wantOK {
 					t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
+				}
+				// Values are indexes into keys, so keys[val] is the stored key that matched.
+				// It ends at the same node whether or not q has bytes before it.
+				var wantCurrent *SuffixMapping[int]
+				if ok {
+					_, wantCurrent, _ = mt.Get(keys[val])
+				}
+				if current != wantCurrent || ok != (current != nil) {
+					t.Fatalf("seed %d: Get(%q) current = %p want %p, the current for %q", seed, q, current, wantCurrent, keys[val])
 				}
 			}
 		}

@@ -2,31 +2,32 @@ package trie
 
 import (
 	"bytes"
-	"math/rand"
 	"reflect"
 	"testing"
 )
 
-func Test_bytesDiff(t *testing.T) {
+func Test_commonPrefix(t *testing.T) {
 	tests := []struct {
 		a    []byte
 		b    []byte
 		want int
 	}{
-		{[]byte{}, []byte{}, -1},
-		{[]byte{1}, []byte{1}, -1},
+		{[]byte{}, []byte{}, 0},
+		{[]byte{}, []byte{1}, 0},
+		{[]byte{1}, []byte{1}, 1},
 		{[]byte{1}, []byte{0}, 0},
 		{[]byte{1, 1, 1}, []byte{0, 0, 0}, 0},
 		{[]byte{1, 1, 1}, []byte{1, 0, 0}, 1},
 		{[]byte{1, 1, 1}, []byte{1, 1, 0}, 2},
-		{[]byte{1, 1, 1}, []byte{1, 1, 1}, -1},
+		{[]byte{1, 1, 1}, []byte{1, 1, 1}, 3},
 		{[]byte{1, 1, 1}, []byte{1, 1, 1, 1}, 3},
 		{[]byte{1, 1, 1, 1}, []byte{1, 1, 1}, 3},
+		{[]byte{1, 2, 1, 1}, []byte{1, 1, 1}, 1},
 	}
 	for _, tt := range tests {
 		t.Run("", func(t *testing.T) {
-			if got := bytesDiff(tt.a, tt.b); got != tt.want {
-				t.Errorf("bytesDiff() = %v, want %v", got, tt.want)
+			if got := commonPrefix(tt.a, tt.b); got != tt.want {
+				t.Errorf("commonPrefix(%v, %v) = %v, want %v", tt.a, tt.b, got, tt.want)
 			}
 		})
 	}
@@ -47,53 +48,6 @@ func mappingOf[T any](children ...mappingChild[T]) *Mapping[T] {
 		m.setChild(child.c, child.n)
 	}
 	return &m
-}
-
-func Test_mapping_children(t *testing.T) {
-	order := rand.New(rand.NewSource(1)).Perm(256)
-	nodes := make([]*node[int], 256)
-	var m Mapping[int]
-	for i, c := range order {
-		nodes[c] = &node[int]{data: c}
-		m.setChild(byte(c), nodes[c])
-		if got := len(m.children); got != i+1 {
-			t.Fatalf("len(children) = %d want %d", got, i+1)
-		}
-		for _, d := range order[:i+1] {
-			if got := m.child(byte(d)); got != nodes[d] {
-				t.Fatalf("after %d inserts child(%d) = %v want %v", i+1, d, got, nodes[d])
-			}
-		}
-		for _, d := range order[i+1:] {
-			if got := m.child(byte(d)); got != nil {
-				t.Fatalf("after %d inserts child(%d) = %v want nil", i+1, d, got)
-			}
-		}
-	}
-	next := 0
-	all := m.each(func(c byte, n *node[int]) bool {
-		if int(c) != next || n != nodes[c] {
-			t.Errorf("each() = %d, %v want %d, %v", c, n, next, nodes[next])
-		}
-		next++
-		return true
-	})
-	if next != 256 || !all {
-		t.Errorf("each() visited %d children and returned %v want 256, true", next, all)
-	}
-	visited := 0
-	all = m.each(func(c byte, n *node[int]) bool {
-		visited++
-		return c != 100
-	})
-	if visited != 101 || all {
-		t.Errorf("each() stopping at 100 visited %d children and returned %v want 101, false", visited, all)
-	}
-	replaced := &node[int]{data: -1}
-	m.setChild(200, replaced)
-	if got := m.child(200); got != replaced || len(m.children) != 256 {
-		t.Errorf("replace: child(200) = %v, len = %d want %v, 256", got, len(m.children), replaced)
-	}
 }
 
 func Test_mapping_put_1(t *testing.T) {

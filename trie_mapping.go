@@ -4,64 +4,12 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"math/bits"
 	"strings"
 )
 
 // Mapping is a getter of the trie.
-//
-// Children are stored sparsely: bitmap marks which next bytes have a child,
-// and children holds those children in ascending byte order.
 type Mapping[T any] struct {
-	bitmap   [4]uint64
-	children []*node[T]
-}
-
-// index returns the position in children of the child for c, and whether it exists.
-func (m *Mapping[T]) index(c byte) (int, bool) {
-	word, bit := c>>6, uint64(1)<<(c&63)
-	i := bits.OnesCount64(m.bitmap[word] & (bit - 1))
-	for _, w := range m.bitmap[:word] {
-		i += bits.OnesCount64(w)
-	}
-	return i, m.bitmap[word]&bit != 0
-}
-
-// child returns the child for c, or nil.
-func (m *Mapping[T]) child(c byte) *node[T] {
-	if m.bitmap[c>>6]&(uint64(1)<<(c&63)) == 0 {
-		return nil
-	}
-	i, _ := m.index(c)
-	return m.children[i]
-}
-
-// setChild sets the child for c, inserting it in byte order if absent.
-func (m *Mapping[T]) setChild(c byte, n *node[T]) {
-	i, ok := m.index(c)
-	if ok {
-		m.children[i] = n
-		return
-	}
-	m.bitmap[c>>6] |= uint64(1) << (c & 63)
-	m.children = append(m.children, nil)
-	copy(m.children[i+1:], m.children[i:])
-	m.children[i] = n
-}
-
-// each calls f for every child in ascending byte order until f returns false,
-// and reports whether it visited every child.
-func (m *Mapping[T]) each(f func(c byte, n *node[T]) bool) bool {
-	i := 0
-	for word, w := range m.bitmap {
-		for ; w != 0; w &= w - 1 {
-			if !f(byte(word<<6|bits.TrailingZeros64(w)), m.children[i]) {
-				return false
-			}
-			i++
-		}
-	}
-	return true
+	children[node[T]]
 }
 
 func (m *Mapping[T]) String() string {
@@ -78,7 +26,7 @@ func (m *Mapping[T]) deepString(w io.Writer, key []byte, deep int) {
 		v.deepString(w, append(key, c), deep+1)
 		return true
 	})
-	if len(m.children) == 0 {
+	if len(m.nodes) == 0 {
 		deepin(w, deep)
 		fmt.Fprintf(w, "nil\n")
 	}
@@ -121,13 +69,9 @@ func (m *Mapping[T]) put(key []byte, val T) (added bool) {
 	}
 
 	if len(child.zip) != 0 {
-		diff := bytesDiff(child.zip, cdr)
-		if diff == -1 {
-			cdr = nil
-		} else {
-			child.split(diff)
-			cdr = cdr[diff:]
-		}
+		same := commonPrefix(child.zip, cdr)
+		child.split(same)
+		cdr = cdr[same:]
 	}
 
 	if len(cdr) == 0 {
@@ -165,21 +109,17 @@ func (m *Mapping[T]) Get(key []byte) (val T, current *Mapping[T], finish bool) {
 	return val, current, finish
 }
 
-func bytesDiff(a, b []byte) int {
-	min := len(a)
-	max := len(b)
-	if min > max {
-		min, max = max, min
+// commonPrefix returns the length of the longest common prefix of a and b.
+func commonPrefix(a, b []byte) int {
+	if len(a) > len(b) {
+		a = a[:len(b)]
 	}
-	for i := 0; i != min; i++ {
-		if a[i] != b[i] {
+	for i, c := range a {
+		if c != b[i] {
 			return i
 		}
 	}
-	if min == max {
-		return -1
-	}
-	return min
+	return len(a)
 }
 
 func deepin(w io.Writer, deep int) {
