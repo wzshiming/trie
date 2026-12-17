@@ -22,14 +22,16 @@ mt := trie.NewSuffixTrie[string]()
 mt.Put([]byte(".com"), "com")
 mt.Put([]byte(".example.com"), "example")
 
-mt.Get([]byte("www.example.com")) // "example", true
-mt.Get([]byte("golang.com"))      // "com", true
-mt.Get([]byte("example.org"))     // "", false
+val, _, ok := mt.Get([]byte("www.example.com")) // "example", true
+val, _, ok = mt.Get([]byte("golang.com"))       // "com", true
+val, _, ok = mt.Get([]byte("example.org"))      // "", false
 ```
 
 - `Get` returns the value of the longest stored key that is a suffix of the lookup key.
 - `All` visits keys in ascending order of the reversed keys, so keys that share a suffix are adjacent.
-- `Put`, `Size`, `Depth` and `String` behave as on `Trie`, and the same concurrency rules apply; `String` shows keys reversed, as they are stored.
+- `Mapping` and the `current` returned by `Get` are a `SuffixMapping`, whose `Get` matches suffixes as well.
+- `Put`, `Size`, `Depth` and `String` behave as on `Trie`, and the same concurrency rules apply.
+- There is no `MatchWithReader`, as a suffix is only known where the data ends, and no `Walk` or `Keys`; use `All`.
 
 ## License
 
