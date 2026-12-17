@@ -112,7 +112,7 @@ func BenchmarkTrie_Put1(b *testing.B) {
 	}
 }
 
-func TestTrie_GetAndPutAndKeys(t *testing.T) {
+func TestTrie_GetAndPutAndAll(t *testing.T) {
 	mt := NewTrie[[]byte]()
 
 	regs := []string{
@@ -144,7 +144,7 @@ func TestTrie_GetAndPutAndKeys(t *testing.T) {
 		}
 	}
 
-	got := mt.Keys()
+	got := keyStrings(mt)
 
 	want := []string{
 		"AAAAAAAAAA",
@@ -164,8 +164,9 @@ func TestTrie_GetAndPutAndKeys(t *testing.T) {
 		"BB",
 	}
 
-	if len(got) != len(want) {
-		t.Errorf("Keys() len = %v want %v", len(got), len(want))
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("All() keys = %q want %q", got, want)
 	}
 	for _, vv := range got {
 		t.Run("", func(t1 *testing.T) {
@@ -186,11 +187,13 @@ func TestTrie_PutEmpty(t *testing.T) {
 	}
 }
 
-func keyStrings(mt *Trie[int]) []string {
+// keyStrings returns the keys All yields, in its order.
+func keyStrings[T any](mt *Trie[T]) []string {
 	var keys []string
-	for _, k := range mt.Keys() {
+	mt.All()(func(k []byte, _ T) bool {
 		keys = append(keys, string(k))
-	}
+		return true
+	})
 	return keys
 }
 
@@ -208,7 +211,7 @@ func TestTrie_PutBranchNode(t *testing.T) {
 		}
 	}
 	if got, want := keyStrings(mt), []string{"a", "ab", "ac"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Keys() = %q want %q", got, want)
+		t.Errorf("All() keys = %q want %q", got, want)
 	}
 	if mt.Size() != 3 || mt.Depth() != 2 {
 		t.Errorf("Size(), Depth() = %v, %v want 3, 2", mt.Size(), mt.Depth())
@@ -240,7 +243,7 @@ func TestTrie_PutOverwrite(t *testing.T) {
 				t.Errorf("Get(%q) = %v, %v want -1, true", key, got, ok)
 			}
 			if got := keyStrings(mt); !reflect.DeepEqual(got, tt.keys) {
-				t.Errorf("Keys() = %q want %q", got, tt.keys)
+				t.Errorf("All() keys = %q want %q", got, tt.keys)
 			}
 			if mt.Size() != len(tt.puts) || mt.Depth() != tt.depth {
 				t.Errorf("Size(), Depth() = %v, %v want %v, %v", mt.Size(), mt.Depth(), len(tt.puts), tt.depth)
@@ -261,7 +264,7 @@ func TestTrie_PutCopiesKey(t *testing.T) {
 		t.Error(`Get("aXc") = true want false`)
 	}
 	if got, want := keyStrings(mt), []string{"abc"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Keys() = %q want %q", got, want)
+		t.Errorf("All() keys = %q want %q", got, want)
 	}
 }
 
@@ -279,7 +282,7 @@ func TestTrie_PutCopiesKeyAfterSplit(t *testing.T) {
 		t.Error(`Get("abeX") = true want false`)
 	}
 	if got, want := keyStrings(mt), []string{"abcd", "abef"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Keys() = %q want %q", got, want)
+		t.Errorf("All() keys = %q want %q", got, want)
 	}
 }
 
@@ -427,12 +430,12 @@ func BenchmarkTrie_GetDeep(b *testing.B) {
 	}
 }
 
-func BenchmarkTrie_WalkLarge(b *testing.B) {
+func BenchmarkTrie_AllLarge(b *testing.B) {
 	mt := pathTrie(pathKeys(100000))
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		mt.Walk(func([]byte, int) {})
+		mt.All()(func([]byte, int) bool { return true })
 	}
 }
 
@@ -520,14 +523,15 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 		}
 		sort.Strings(want)
 		var got []string
-		mt.Walk(func(k []byte, v int) {
+		mt.All()(func(k []byte, v int) bool {
 			got = append(got, string(k))
 			if v != ref[string(k)] {
-				t.Errorf("seed %d: Walk() %q = %d want %d", seed, k, v, ref[string(k)])
+				t.Errorf("seed %d: All() %q = %d want %d", seed, k, v, ref[string(k)])
 			}
+			return true
 		})
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("seed %d: Walk() keys = %q want %q", seed, got, want)
+			t.Fatalf("seed %d: All() keys = %q want %q", seed, got, want)
 		}
 
 		for _, q := range randomQueries(r, keys) {
