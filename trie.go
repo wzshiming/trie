@@ -19,31 +19,6 @@ func (t *Trie[T]) String() string {
 	return t.root.String()
 }
 
-// Keys returns all keys of the trie, in ascending order; each key is a copy the caller may keep.
-//
-// Deprecated: Use All, which can stop early and does not copy keys;
-// copy a key from All to keep it past its iteration.
-func (t *Trie[T]) Keys() [][]byte {
-	out := make([][]byte, 0, t.size)
-	t.Walk(func(k []byte, v T) {
-		n := make([]byte, len(k))
-		copy(n, k)
-		out = append(out, n)
-	})
-	return out
-}
-
-// Walk calls f sequentially for each key and value present in the trie, in ascending key order; k is a reused buffer valid only during the call.
-//
-// Deprecated: Use All, which visits the same keys and values in the same order and can stop early.
-func (t *Trie[T]) Walk(f func(k []byte, v T)) {
-	buf := make([]byte, 0, t.depth)
-	t.root.walk(buf, func(k []byte, v T) bool {
-		f(k, v)
-		return true
-	})
-}
-
 // All returns an iterator over the keys and values in the trie, in ascending
 // key order. It has the type of iter.Seq2[[]byte, T], so from Go 1.23 it can
 // be ranged over, and the loop can stop early. The key is a reused buffer,
