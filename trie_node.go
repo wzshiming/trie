@@ -41,7 +41,9 @@ func (n *node[T]) deepString(w io.Writer, key []byte, deep int) {
 	}
 }
 
-func (n *node[T]) split(off int) {
+// split keeps the first off bytes of zip in n and moves the bytes after them,
+// with the data and mapping of n, to a new child, in a mapping from mappings.
+func (n *node[T]) split(off int, mappings *arena[Mapping[T]]) {
 	if len(n.zip) <= off {
 		return
 	}
@@ -50,7 +52,7 @@ func (n *node[T]) split(off int) {
 	if off == 0 {
 		n.zip = nil
 	} else {
-		n.zip = n.zip[:off]
+		n.zip = n.zip[:off:off]
 	}
 
 	car := key[0]
@@ -59,14 +61,16 @@ func (n *node[T]) split(off int) {
 		cdr = nil
 	}
 
-	var m Mapping[T]
-	m.setChild(car, &node[T]{
+	m := mappings.new()
+	// Room for the moved child and the one put usually adds next to it.
+	m.grow(2)
+	m.setChild(car, node[T]{
 		mapping: n.mapping,
 		zip:     cdr,
 		data:    n.data,
 		has:     n.has,
 	})
-	n.mapping = &m
+	n.mapping = m
 
 	// empty data
 	var t T

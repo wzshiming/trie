@@ -50,7 +50,7 @@ func (m *Mapping[T]) walk(buf []byte, f func(k []byte, v T) bool) bool {
 	})
 }
 
-func (m *Mapping[T]) put(key []byte, val T) (added bool) {
+func (m *Mapping[T]) put(key []byte, val T, arena *trieArena[Mapping[T]]) (added bool) {
 	if len(key) == 0 {
 		return false
 	}
@@ -60,8 +60,8 @@ func (m *Mapping[T]) put(key []byte, val T) (added bool) {
 
 	child := m.child(car)
 	if child == nil {
-		m.setChild(car, &node[T]{
-			zip:  append([]byte(nil), cdr...),
+		m.setChild(car, node[T]{
+			zip:  arena.bytes.clone(cdr),
 			data: val,
 			has:  true,
 		})
@@ -70,7 +70,7 @@ func (m *Mapping[T]) put(key []byte, val T) (added bool) {
 
 	if len(child.zip) != 0 {
 		same := commonPrefix(child.zip, cdr)
-		child.split(same)
+		child.split(same, &arena.mappings)
 		cdr = cdr[same:]
 	}
 
@@ -82,9 +82,9 @@ func (m *Mapping[T]) put(key []byte, val T) (added bool) {
 	}
 
 	if child.mapping == nil {
-		child.mapping = &Mapping[T]{}
+		child.mapping = arena.mappings.new()
 	}
-	return child.mapping.put(cdr, val)
+	return child.mapping.put(cdr, val, arena)
 }
 
 // Get returns the val of the longest stored key that is a prefix of key.

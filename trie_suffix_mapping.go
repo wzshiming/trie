@@ -55,7 +55,7 @@ func (m *SuffixMapping[T]) walk(buf []byte, off int, f func(k []byte, v T) bool)
 	})
 }
 
-func (m *SuffixMapping[T]) put(key []byte, val T) (added bool) {
+func (m *SuffixMapping[T]) put(key []byte, val T, arena *trieArena[SuffixMapping[T]]) (added bool) {
 	if len(key) == 0 {
 		return false
 	}
@@ -66,8 +66,8 @@ func (m *SuffixMapping[T]) put(key []byte, val T) (added bool) {
 
 	child := m.child(car)
 	if child == nil {
-		m.setChild(car, &suffixNode[T]{
-			zip:  append([]byte(nil), cdr...),
+		m.setChild(car, suffixNode[T]{
+			zip:  arena.bytes.clone(cdr),
 			data: val,
 			has:  true,
 		})
@@ -76,7 +76,7 @@ func (m *SuffixMapping[T]) put(key []byte, val T) (added bool) {
 
 	if len(child.zip) != 0 {
 		same := commonSuffix(child.zip, cdr)
-		child.split(same)
+		child.split(same, &arena.mappings)
 		cdr = cdr[:len(cdr)-same]
 	}
 
@@ -88,9 +88,9 @@ func (m *SuffixMapping[T]) put(key []byte, val T) (added bool) {
 	}
 
 	if child.mapping == nil {
-		child.mapping = &SuffixMapping[T]{}
+		child.mapping = arena.mappings.new()
 	}
-	return child.mapping.put(cdr, val)
+	return child.mapping.put(cdr, val, arena)
 }
 
 // Get returns the val of the longest stored key that is a suffix of key.

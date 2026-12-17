@@ -10,6 +10,8 @@ type SuffixTrie[T any] struct {
 	mapping SuffixMapping[T]
 	depth   int
 	size    int
+	// arena holds the stored key bytes and the mappings below the root.
+	arena trieArena[SuffixMapping[T]]
 }
 
 // NewSuffixTrie returns a new SuffixTrie.
@@ -39,7 +41,7 @@ func (t *SuffixTrie[T]) Put(key []byte, val T) (finish bool) {
 	if len(key) == 0 {
 		return false
 	}
-	if t.mapping.put(key, val) {
+	if t.mapping.put(key, val, &t.arena) {
 		t.size++
 	}
 	if t.depth < len(key) {

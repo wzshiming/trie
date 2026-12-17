@@ -338,6 +338,28 @@ func BenchmarkTrie_GetLarge(b *testing.B) {
 
 // BenchmarkTrie_GetDeep looks up 32-byte keys over a two-letter alphabet:
 // about 17 levels of branching followed by long compressed segments.
+// BenchmarkTrie_GetLargeShuffled looks the keys up in random order: in
+// insertion order, as BenchmarkTrie_GetLarge does, a lookup mostly reaches
+// nodes the one before it just brought into the cache.
+func BenchmarkTrie_GetLargeShuffled(b *testing.B) {
+	keys := pathKeys(100000)
+	mt := pathTrie(keys)
+	keys = shuffledKeys(keys)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.Get(keys[i%len(keys)])
+	}
+}
+
+// shuffledKeys returns keys in a random order that is the same on every run.
+func shuffledKeys(keys [][]byte) [][]byte {
+	out := append([][]byte(nil), keys...)
+	r := mrand.New(mrand.NewSource(1))
+	r.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+	return out
+}
+
 func BenchmarkTrie_GetDeep(b *testing.B) {
 	r := mrand.New(mrand.NewSource(1))
 	keys := make([][]byte, 100000)
