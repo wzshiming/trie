@@ -11,8 +11,9 @@ import (
 // block of an arena holds those children in ascending byte order.
 // The children are held by value, so reaching one costs no pointer hop
 // and adding one costs no allocation of its own. A pointer to a child is
-// valid only until a child is next added in the same store: its own children
-// may then move to a larger block, and the store may pack all its nodes.
+// valid only until a child is next added in the same store, or the store is
+// compacted: its own children may then move to a larger block, and the
+// store may pack all its nodes.
 //
 // It holds no pointer: the methods that reach the children take the store
 // whose arena they are in, which must be the same one every time, and which
@@ -21,10 +22,11 @@ import (
 type children[N any] struct {
 	bitmap [4]uint64
 	// nodes is the block of the arena that holds the children, or 0 until
-	// they have one; class is its class, and len how many children there are.
+	// they have one; cap is how many children it has room for, and len how
+	// many there are.
 	nodes uint32
 	len   uint16
-	class uint8
+	cap   uint16
 }
 
 // index returns the position in the block of the child for c, and whether it exists.
@@ -35,14 +37,6 @@ func (ch *children[N]) index(c byte) (int, bool) {
 		i += bits.OnesCount64(w)
 	}
 	return i, ch.bitmap[word]&bit != 0
-}
-
-// cap returns how many children the block has room for.
-func (ch *children[N]) cap() int {
-	if ch.nodes == 0 {
-		return 0
-	}
-	return int(blockCaps[ch.class])
 }
 
 // child returns the child for c, or nil.
@@ -62,9 +56,8 @@ func (ch *children[N]) setChild(s *store[N], c byte, n N) {
 		*s.nodes.elem(ch.nodes, i) = n
 		return
 	}
-	if int(ch.len) == ch.cap() {
-		// The next class up: a quarter more room, not double as append
-		// would make it.
+	if ch.len == ch.cap {
+		// A quarter more room, not double as append would make it.
 		ch.grow(s, int(ch.len)+1)
 	}
 	ch.bitmap[c>>6] |= uint64(1) << (c & 63)
@@ -79,27 +72,27 @@ func (ch *children[N]) setChild(s *store[N], c byte, n N) {
 // is not valid after it.
 func (ch *children[N]) grow(s *store[N], n int) {
 	class := blockClass(n)
-	if ch.nodes != 0 && s.nodes.alone(ch.nodes, ch.class) {
+	if ch.nodes != 0 && s.nodes.alone(ch.nodes, uint32(ch.cap)) {
 		s.nodes.swell(ch.nodes, class)
-		ch.class = class
+		ch.cap = blockCaps[class]
 		return
 	}
 	s.packFor(class)
 	at, class := s.nodes.alloc(class)
 	if ch.nodes != 0 {
 		copy(s.nodes.run(at, int(ch.len)), s.nodes.run(ch.nodes, int(ch.len)))
-		s.nodes.release(ch.nodes, ch.class)
+		s.nodes.release(ch.nodes, uint32(ch.cap))
 	}
-	ch.nodes, ch.class = at, class
+	ch.nodes, ch.cap = at, blockCaps[class]
 }
 
-// move moves the children from their block in one arena to a new one, of the
-// same class, cut from another.
+// move moves the children from their block in one arena to a new one, with
+// as much room, cut from another.
 func (ch *children[N]) move(from, to *arena[N]) {
 	if ch.nodes == 0 {
 		return
 	}
-	at := to.cut(uint32(blockCaps[ch.class]))
+	at := to.cut(uint32(ch.cap), 0)
 	copy(to.run(at, int(ch.len)), from.run(ch.nodes, int(ch.len)))
 	ch.nodes = at
 }

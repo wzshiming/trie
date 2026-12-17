@@ -53,3 +53,49 @@ func BenchmarkSuffixTrie_GCLarge(b *testing.B) {
 	runtime.KeepAlive(mt)
 	b.ReportMetric(float64(held)/float64(n), "heap-B/key")
 }
+
+// BenchmarkTrie_CompactLarge times compacting a large trie as it was built,
+// and reports the heap the compact trie holds as heap-B/key.
+func BenchmarkTrie_CompactLarge(b *testing.B) {
+	keys := pathKeys(100000)
+	before := heapAfterGC()
+	mt := pathTrie(keys)
+	mt.Compact()
+	held := heapAfterGC() - before
+	runtime.KeepAlive(mt)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		mt := pathTrie(keys)
+		b.StartTimer()
+		mt.Compact()
+	}
+	b.ReportMetric(float64(held)/float64(len(keys)), "heap-B/key")
+}
+
+// BenchmarkSuffixTrie_CompactLarge is BenchmarkTrie_CompactLarge for a SuffixTrie.
+func BenchmarkSuffixTrie_CompactLarge(b *testing.B) {
+	keys := pathKeys(100000)
+	build := func() *SuffixTrie[int] {
+		mt := NewSuffixTrie[int]()
+		for i, k := range keys {
+			mt.Put(k, i)
+		}
+		return mt
+	}
+	before := heapAfterGC()
+	mt := build()
+	mt.Compact()
+	held := heapAfterGC() - before
+	runtime.KeepAlive(mt)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		mt := build()
+		b.StartTimer()
+		mt.Compact()
+	}
+	b.ReportMetric(float64(held)/float64(len(keys)), "heap-B/key")
+}

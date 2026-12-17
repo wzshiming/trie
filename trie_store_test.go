@@ -54,17 +54,72 @@ func Test_slab(t *testing.T) {
 	}
 }
 
+// Test_slabWant checks that a slab made for a number of elements has room
+// for just those once it holds them, and goes on as any other after.
+func Test_slabWant(t *testing.T) {
+	for _, want := range []uint32{1, 2, 3, 5, 100, slabMask, slabMask + 1, slabMask + 2, 1500, 3 << slabShift, 3<<slabShift + 7} {
+		s := slab[uint32]{want: want}
+		var got []*uint32
+		var nums []uint32
+		seen := map[uint32]bool{0: true}
+		add := func() {
+			n, p := s.add()
+			if seen[n] || *p != 0 {
+				t.Fatalf("want %d: add() = %d, %d want a number not given yet, and 0", want, n, *p)
+			}
+			seen[n] = true
+			*p = n
+			got, nums = append(got, p), append(nums, n)
+		}
+		for s.len < want {
+			add()
+		}
+		room := 0
+		for _, chunk := range s.chunks {
+			room += cap(chunk)
+		}
+		if room != int(want) {
+			t.Errorf("want %d: the chunks have room for %d", want, room)
+		}
+		// The chunks added after are of the size that any slab has there.
+		short := len(s.chunks)
+		for i := 0; i < 3<<slabShift; i++ {
+			add()
+		}
+		for c := short; c < len(s.chunks); c++ {
+			size := 1 << slabShift
+			if c <= slabShift {
+				size = 1 << (c - 1)
+			}
+			if cap(s.chunks[c]) != size {
+				t.Errorf("want %d: chunk %d, added after, has cap %d want %d", want, c, cap(s.chunks[c]), size)
+			}
+		}
+		for i, p := range got {
+			if q := s.at(nums[i]); q != p || *q != nums[i] {
+				t.Fatalf("want %d: at(%d) = %p holding %d want %p holding %d", want, nums[i], q, *q, p, nums[i])
+			}
+		}
+		if int(s.len) != len(got) {
+			t.Errorf("want %d: len = %d want %d", want, s.len, len(got))
+		}
+	}
+}
+
 func Test_slabFull(t *testing.T) {
-	// The last element that a number can name is the last of the last chunk.
-	chunks, left := 0, uint64(slabMax)
-	for size := uint64(1); left != 0; chunks++ {
+	// The last element that a number can name is the last of the last
+	// chunk. slabMax leaves the numbers of a chunk to spare, but for one:
+	// those that a chunk made short for want has no element for.
+	chunks, left := 0, uint64(slabMax)+slabMask
+	for size := uint64(1); left >= size; chunks++ {
 		left -= size
 		if size < 1<<slabShift {
 			size *= 2
 		}
 	}
-	if last := uint64(chunks)<<slabShift | slabMask; last != math.MaxUint32 {
-		t.Errorf("slabMax elements fill %d chunks, the last numbered %#x want %#x", chunks, last, uint32(math.MaxUint32))
+	if last := uint64(chunks)<<slabShift | slabMask; left != 0 || last != math.MaxUint32 {
+		t.Errorf("slabMax elements and %d more fill %d chunks, the last numbered %#x, with %d left over want %#x and none",
+			slabMask, chunks, last, left, uint32(math.MaxUint32))
 	}
 	s := slab[int]{len: slabMax}
 	defer func() {
@@ -126,7 +181,7 @@ func Test_storePack(t *testing.T) {
 	check("grown")
 	used := 0
 	for _, ch := range chs {
-		used += ch.cap()
+		used += int(ch.cap)
 	}
 	if s.nodes.idle == 0 || int(s.nodes.held-s.nodes.idle) != used {
 		t.Fatalf("grown: %d of %d elements idle want some, and %d in use", s.nodes.idle, s.nodes.held, used)
@@ -142,7 +197,7 @@ func Test_storePack(t *testing.T) {
 		if ch.nodes != at {
 			t.Errorf("packed: block of children %d at %#x want %#x", k+1, ch.nodes, at)
 		}
-		at += uint32(ch.cap())
+		at += uint32(ch.cap)
 	}
 	if chs[0].nodes != 0 {
 		t.Errorf("packed: children with no child have block %#x", chs[0].nodes)

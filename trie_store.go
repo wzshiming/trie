@@ -50,7 +50,7 @@ func (s *store[N]) pack() {
 	from := &s.nodes
 	var to arena[N]
 	if used := from.held - from.idle; used != 0 {
-		to.extend(used)
+		to.extend(0, used)
 	}
 	s.root.move(from, &to)
 	for _, chunk := range s.mappings.chunks {
@@ -64,11 +64,12 @@ func (s *store[N]) pack() {
 // slabShift sets the largest chunk of a slab to 1<<slabShift elements, and
 // slabMask is the bits of a number that are the place in the chunk. slabMax
 // is how many elements a slab holds at most: those of as many chunks as a
-// number can name, of which the first slabShift are smaller.
+// number can name, of which the first slabShift are smaller, and one may be
+// short of its size by all but an element: see want.
 const (
 	slabShift = 10
 	slabMask  = 1<<slabShift - 1
-	slabMax   = slabMask + (math.MaxUint32>>slabShift-slabShift)<<slabShift
+	slabMax   = (math.MaxUint32>>slabShift - slabShift) << slabShift
 )
 
 // slab holds elements, each known by a number that is not 0, in the order
@@ -77,15 +78,21 @@ const (
 //
 // It keeps them in chunks that double in size from one element up to
 // 1<<slabShift elements, then stay that size: a small slab stays small, and
-// a large one allocates rarely. A number is that of the chunk above its low
-// slabShift bits, and the place in the chunk in those, so finding an element
-// takes no computing but the load of its chunk.
+// a large one allocates rarely. One made to hold a known number of elements
+// is no larger than they need: see want. A number is that of the chunk
+// above its low slabShift bits, and the place in the chunk in those, so
+// finding an element takes no computing but the load of its chunk.
 type slab[E any] struct {
 	// chunks hold the elements, each as long as those added to it. The
 	// first holds none, so that no element is numbered 0.
 	chunks [][]E
 	// len is how many elements there are.
 	len uint32
+	// want is how many elements the slab was made to hold, if it was made
+	// for a known number. The chunk that the last of them is in has room
+	// for no more: the slab then takes no more memory than they need, at
+	// the cost of the numbers that chunk has no element for.
+	want uint32
 }
 
 // add appends a zero element and returns its number and a pointer to it.
@@ -100,9 +107,12 @@ func (s *slab[E]) add() (uint32, *E) {
 			s.chunks = make([][]E, 1, 4)
 			c = 0
 		}
-		size := 1 << slabShift
+		size := uint32(1) << slabShift
 		if c < slabShift {
 			size = 1 << c
+		}
+		if s.len < s.want && s.want-s.len < size {
+			size = s.want - s.len
 		}
 		s.chunks = append(s.chunks, make([]E, 0, size))
 		c++

@@ -226,6 +226,10 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 				// Every other trie has to move its nodes for each block it allocates.
 				tighten(&mt.store)
 			}
+			if seed%4 >= 2 && i%29 == 7 {
+				// And half of them are compacted now and then while they are built.
+				mt.Compact()
+			}
 			mt.Put(k, vals[i])
 			mirror.Put(reversed(k), vals[i])
 			ref[string(k)] = vals[i]
@@ -234,46 +238,59 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 			}
 		}
 
-		if mt.Size() != len(ref) || mt.Depth() != depth {
-			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
-		}
-		checkStore(t, &mt.store)
-		// A suffix trie is node for node the mirror image of the trie of the reversed keys.
-		if !mirrored(shapeOf(mirror.mapping()), suffixShapeOf(mt.mapping())) {
-			t.Fatalf("seed %d: mapping = %s want the mirror image of %s", seed, mt, mirror)
-		}
-		var want []string
-		for k := range ref {
-			want = append(want, k)
-		}
-		sort.Slice(want, func(i, j int) bool {
-			return bytes.Compare(reversed([]byte(want[i])), reversed([]byte(want[j]))) < 0
-		})
-		got, gotVals := suffixAll(mt)
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("seed %d: All() keys = %q want %q", seed, got, want)
-		}
-		for i, k := range got {
-			if gotVals[i] != ref[k] {
-				t.Errorf("seed %d: All() %q = %d want %d", seed, k, gotVals[i], ref[k])
+		// Everything holds as the trie was built, and again once it is compacted.
+		for _, compacted := range []bool{false, true} {
+			if compacted {
+				before := mt.String()
+				mt.Compact()
+				if after := mt.String(); after != before {
+					t.Fatalf("seed %d: Compact() left %s want %s", seed, after, before)
+				}
 			}
-		}
+			if mt.Size() != len(ref) || mt.Depth() != depth {
+				t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
+			}
+			checkStore(t, &mt.store)
+			if compacted {
+				checkCompact(t, &mt.store)
+			}
+			// A suffix trie is node for node the mirror image of the trie of the reversed keys.
+			if !mirrored(shapeOf(mirror.mapping()), suffixShapeOf(mt.mapping())) {
+				t.Fatalf("seed %d: mapping = %s want the mirror image of %s", seed, mt, mirror)
+			}
+			var want []string
+			for k := range ref {
+				want = append(want, k)
+			}
+			sort.Slice(want, func(i, j int) bool {
+				return bytes.Compare(reversed([]byte(want[i])), reversed([]byte(want[j]))) < 0
+			})
+			got, gotVals := suffixAll(mt)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("seed %d: All() keys = %q want %q", seed, got, want)
+			}
+			for i, k := range got {
+				if gotVals[i] != ref[k] {
+					t.Errorf("seed %d: All() %q = %d want %d", seed, k, gotVals[i], ref[k])
+				}
+			}
 
-		// randomQueries extends keys at their end; reversing makes them share suffixes instead.
-		for _, q := range randomQueries(r, keys) {
-			for _, q := range [][]byte{q, reversed(q)} {
-				val, n, ok := mt.Get(q)
-				wantVal, wantOK := refLongestSuffix(ref, q)
-				if val != wantVal || ok != wantOK {
-					t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
-				}
-				// Values are indexes into keys, so keys[val] is the stored key that matched.
-				wantN := 0
-				if ok {
-					wantN = len(keys[val])
-				}
-				if n != wantN {
-					t.Fatalf("seed %d: Get(%q) n = %d want %d", seed, q, n, wantN)
+			// randomQueries extends keys at their end; reversing makes them share suffixes instead.
+			for _, q := range randomQueries(r, keys) {
+				for _, q := range [][]byte{q, reversed(q)} {
+					val, n, ok := mt.Get(q)
+					wantVal, wantOK := refLongestSuffix(ref, q)
+					if val != wantVal || ok != wantOK {
+						t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
+					}
+					// Values are indexes into keys, so keys[val] is the stored key that matched.
+					wantN := 0
+					if ok {
+						wantN = len(keys[val])
+					}
+					if n != wantN {
+						t.Fatalf("seed %d: Get(%q) n = %d want %d", seed, q, n, wantN)
+					}
 				}
 			}
 		}
@@ -326,6 +343,21 @@ func BenchmarkSuffixTrie_AllLarge(b *testing.B) {
 	for i, k := range pathKeys(100000) {
 		mt.Put(k, i)
 	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.All()(func([]byte, int) bool { return true })
+	}
+}
+
+// BenchmarkSuffixTrie_AllLargeCompact is BenchmarkSuffixTrie_AllLarge for a
+// trie that was compacted.
+func BenchmarkSuffixTrie_AllLargeCompact(b *testing.B) {
+	mt := NewSuffixTrie[int]()
+	for i, k := range pathKeys(100000) {
+		mt.Put(k, i)
+	}
+	mt.Compact()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

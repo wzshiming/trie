@@ -5,6 +5,9 @@ import (
 )
 
 // Trie is a trie tree implementation.
+//
+// Put and Compact are not safe to run concurrently with any other operation,
+// the read-only ones may run concurrently.
 type Trie[T any] struct {
 	depth int
 	size  int
@@ -92,6 +95,23 @@ func (t *Trie[T]) Get(key []byte) (val T, n int, ok bool) {
 		return val, 0, false
 	}
 	return match.data, len(key) - left, true
+}
+
+// Compact rebuilds the trie in as little memory as it needs, laid out in
+// the order of its keys. It is for a trie that is built and from then on
+// mostly read: Put leaves room for more keys, and lays a trie out in the
+// order its keys were put.
+//
+// After it, ranging over All reads the memory from end to end, and so do
+// lookups that come in key order. Lookups in no particular order cost what
+// they did, and those that come in the order the keys were put, where that
+// is not key order, lose what the old layout did for them.
+//
+// Compact takes time in proportion to the size of the trie, and until it
+// returns, the memory of a second one. The trie takes more keys after it as
+// before. It must not be called while ranging over All.
+func (t *Trie[T]) Compact() {
+	compact(&t.store)
 }
 
 // Size returns the size of the trie.
