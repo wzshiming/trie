@@ -13,7 +13,7 @@ func (t *Trie[T]) MatchWithReader(r io.Reader) (handler T, prefix []byte, err er
 	if t.Size() == 0 {
 		return handler, nil, ErrNotFound
 	}
-	c := cursor[T]{mapping: &t.mapping}
+	c := cursor[T]{m: &t.root}
 	off := 0
 	prefix = make([]byte, t.Depth())
 	for {
@@ -41,9 +41,9 @@ func (t *Trie[T]) MatchWithReader(r io.Reader) (handler T, prefix []byte, err er
 // cursor matches input against the trie incrementally, so each byte is examined once
 // however the input is split across reads.
 type cursor[T any] struct {
-	// mapping holds node, or when node is nil the children to try for the
+	// m holds node, or when node is nil the children to try for the
 	// next byte; nil once no stored key can extend the input.
-	mapping *Mapping[T]
+	m *mapping[T]
 	// node is the child whose zip is partially matched, or nil between nodes.
 	node *node[T]
 	// zip is the zip of node, and matched how many of its bytes have matched.
@@ -58,18 +58,18 @@ type cursor[T any] struct {
 func (c *cursor[T]) feed(input []byte) {
 	for _, b := range input {
 		if c.node == nil {
-			if c.mapping == nil {
+			if c.m == nil {
 				return
 			}
-			c.node = c.mapping.child(b)
+			c.node = c.m.child(b)
 			if c.node == nil {
-				c.mapping = nil
+				c.m = nil
 				return
 			}
-			c.zip, c.matched = c.mapping.zip(c.node), 0
+			c.zip, c.matched = c.m.zip(c.node), 0
 		} else {
 			if c.zip[c.matched] != b {
-				c.mapping, c.node = nil, nil
+				c.m, c.node = nil, nil
 				return
 			}
 			c.matched++
@@ -78,13 +78,13 @@ func (c *cursor[T]) feed(input []byte) {
 			if c.node.has {
 				c.val, c.found = c.node.data, true
 			}
-			c.mapping, c.node = c.mapping.below(c.node), nil
+			c.m, c.node = c.m.below(c.node), nil
 		}
 	}
 }
 
 // more reports whether a stored key strictly extends the input fed so far.
-// A non-nil mapping always holds a child: mappings are only created to hold one.
+// A non-nil m always holds a child: mappings are only created to hold one.
 func (c *cursor[T]) more() bool {
-	return c.node != nil || c.mapping != nil
+	return c.node != nil || c.m != nil
 }

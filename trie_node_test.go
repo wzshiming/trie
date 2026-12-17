@@ -54,8 +54,8 @@ func Test_nodeLayout(t *testing.T) {
 		{"node[bool]", unsafe.Sizeof(node[bool]{}), 16},
 		{"node[struct{}]", unsafe.Sizeof(node[struct{}]{}), 16},
 		{"node[string]", unsafe.Sizeof(node[string]{}), 32},
-		{"Mapping[int]", unsafe.Sizeof(Mapping[int]{}), 64},
-		{"SuffixMapping[int]", unsafe.Sizeof(SuffixMapping[int]{}), 64},
+		{"mapping[int]", unsafe.Sizeof(mapping[int]{}), 64},
+		{"suffixMapping[int]", unsafe.Sizeof(suffixMapping[int]{}), 64},
 	}
 	for _, s := range sizes {
 		if s.got != s.want {
@@ -202,8 +202,12 @@ func TestTrie_LongKeys(t *testing.T) {
 		for _, k := range keys {
 			for _, q := range [][]byte{k, k[:len(k)-1], append(append([]byte(nil), k...), 'x')} {
 				wantVal, wantOK := refLongest(ref, q)
-				if val, _, ok := mt.Get(q); val != wantVal || ok != wantOK {
-					t.Errorf("%s: Get() of %d bytes = %d, %v want %d, %v", order, len(q), val, ok, wantVal, wantOK)
+				wantN := 0
+				if wantOK {
+					wantN = len(keys[wantVal])
+				}
+				if val, n, ok := mt.Get(q); val != wantVal || n != wantN || ok != wantOK {
+					t.Errorf("%s: Get() of %d bytes = %d, %d, %v want %d, %d, %v", order, len(q), val, n, ok, wantVal, wantN, wantOK)
 				}
 				val, prefix, err := mt.MatchWithReader(strings.NewReader(string(q)))
 				if wantOK && (val != wantVal || !bytes.HasPrefix(q, prefix) || len(prefix) < len(keys[wantVal])) {
@@ -227,7 +231,7 @@ func TestSuffixTrie_LongKeys(t *testing.T) {
 		mirror.Put(reversed(k), i)
 		ref[string(k)] = i
 	}
-	if !mirrored(shapeOf(&mirror.mapping), suffixShapeOf(&mt.mapping)) {
+	if !mirrored(shapeOf(&mirror.root), suffixShapeOf(&mt.root)) {
 		t.Fatalf("mapping is not the mirror image of that of the trie of the reversed keys")
 	}
 	got, _ := suffixAll(mt)
@@ -242,8 +246,12 @@ func TestSuffixTrie_LongKeys(t *testing.T) {
 	for _, k := range keys {
 		for _, q := range [][]byte{k, k[1:], append([]byte{'x'}, k...)} {
 			wantVal, wantOK := refLongestSuffix(ref, q)
-			if val, _, ok := mt.Get(q); val != wantVal || ok != wantOK {
-				t.Errorf("Get() of %d bytes = %d, %v want %d, %v", len(q), val, ok, wantVal, wantOK)
+			wantN := 0
+			if wantOK {
+				wantN = len(keys[wantVal])
+			}
+			if val, n, ok := mt.Get(q); val != wantVal || n != wantN || ok != wantOK {
+				t.Errorf("Get() of %d bytes = %d, %d, %v want %d, %d, %v", len(q), val, n, ok, wantVal, wantN, wantOK)
 			}
 		}
 	}

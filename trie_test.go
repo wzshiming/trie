@@ -10,6 +10,56 @@ import (
 	"testing"
 )
 
+func ExampleTrie_Get() {
+	mt := NewTrie[string]()
+	mt.Put([]byte("/api/"), "api")
+	mt.Put([]byte("/api/v1/"), "v1")
+
+	for _, path := range []string{"/api/v1/users", "/api/v2/users", "/static/app.js"} {
+		val, n, ok := mt.Get([]byte(path))
+		fmt.Printf("%s: %q %v, rest %q\n", path, val, ok, path[n:])
+	}
+	// Output:
+	// /api/v1/users: "v1" true, rest "users"
+	// /api/v2/users: "api" true, rest "v2/users"
+	// /static/app.js: "" false, rest "/static/app.js"
+}
+
+func TestTrie_GetEmptyAndZero(t *testing.T) {
+	if val, n, ok := NewTrie[int]().Get([]byte("a")); val != 0 || n != 0 || ok {
+		t.Errorf("Get() on an empty trie = %d, %d, %v want 0, 0, false", val, n, ok)
+	}
+	if val, n, ok := NewSuffixTrie[int]().Get([]byte("a")); val != 0 || n != 0 || ok {
+		t.Errorf("Get() on an empty suffix trie = %d, %d, %v want 0, 0, false", val, n, ok)
+	}
+
+	// A stored zero value is told from no match by ok, not by val.
+	mt := NewTrie[int]()
+	mt.Put([]byte("ab"), 0)
+	// The suffix trie holds the mirror image, so each lookup is mirrored too.
+	st := NewSuffixTrie[int]()
+	st.Put([]byte("ba"), 0)
+	tests := []struct {
+		key string
+		n   int
+		ok  bool
+	}{
+		{"", 0, false},
+		{"a", 0, false},
+		{"ab", 2, true},
+		{"abc", 2, true},
+	}
+	for _, tt := range tests {
+		if val, n, ok := mt.Get([]byte(tt.key)); val != 0 || n != tt.n || ok != tt.ok {
+			t.Errorf("Get(%q) = %d, %d, %v want 0, %d, %v", tt.key, val, n, ok, tt.n, tt.ok)
+		}
+		rev := string(reversed([]byte(tt.key)))
+		if val, n, ok := st.Get([]byte(rev)); val != 0 || n != tt.n || ok != tt.ok {
+			t.Errorf("suffix Get(%q) = %d, %d, %v want 0, %d, %v", rev, val, n, ok, tt.n, tt.ok)
+		}
+	}
+}
+
 func BenchmarkTrie_Get1(b *testing.B) {
 	mt := NewTrie[[]byte]()
 
@@ -481,19 +531,18 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 		}
 
 		for _, q := range randomQueries(r, keys) {
-			val, current, ok := mt.Get(q)
+			val, n, ok := mt.Get(q)
 			wantVal, wantOK := refLongest(ref, q)
 			if val != wantVal || ok != wantOK {
 				t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
 			}
 			// Values are indexes into keys, so keys[val] is the stored key that matched.
-			// It ends at the same node whether or not q has bytes after it.
-			var wantCurrent *Mapping[int]
+			wantN := 0
 			if ok {
-				_, wantCurrent, _ = mt.Get(keys[val])
+				wantN = len(keys[val])
 			}
-			if current != wantCurrent || ok != (current != nil) {
-				t.Fatalf("seed %d: Get(%q) current = %p want %p, the current for %q", seed, q, current, wantCurrent, keys[val])
+			if n != wantN {
+				t.Fatalf("seed %d: Get(%q) n = %d want %d", seed, q, n, wantN)
 			}
 		}
 	}

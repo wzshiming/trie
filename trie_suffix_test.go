@@ -25,6 +25,20 @@ func ExampleSuffixTrie() {
 	// example.org: "" false
 }
 
+func ExampleSuffixTrie_Get() {
+	mt := NewSuffixTrie[string]()
+	mt.Put([]byte(".example.com"), "example")
+
+	for _, host := range []string{"www.example.com", "api.v2.example.com", "example.org"} {
+		val, n, ok := mt.Get([]byte(host))
+		fmt.Printf("%s: %q %v, subdomain %q\n", host, val, ok, host[:len(host)-n])
+	}
+	// Output:
+	// www.example.com: "example" true, subdomain "www"
+	// api.v2.example.com: "example" true, subdomain "api.v2"
+	// example.org: "" false, subdomain "example.org"
+}
+
 func reversed(s []byte) []byte {
 	out := make([]byte, len(s))
 	for i, c := range s {
@@ -177,51 +191,6 @@ func TestSuffixTrie_All(t *testing.T) {
 	})
 }
 
-func TestSuffixTrie_Mapping(t *testing.T) {
-	mt := suffixTrie(".com", ".example.com", "www.example.com")
-	root := mt.Mapping()
-	if got, want := root.String(), mt.String(); got != want {
-		t.Errorf("Mapping().String() = %q want %q", got, want)
-	}
-
-	// Each stored key ends in the mapping reached through the one before it.
-	_, com, _ := mt.Get([]byte(".com"))
-	_, example, _ := mt.Get([]byte(".example.com"))
-	_, www, _ := mt.Get([]byte("www.example.com"))
-	if com != root || example == nil || example == com || www == nil || www == example {
-		t.Fatalf("Get() currents = %p, %p, %p with root %p, want the root then two deeper mappings", com, example, www, root)
-	}
-
-	tests := []struct {
-		key     string
-		val     int
-		current *SuffixMapping[int]
-		ok      bool
-	}{
-		{"golang.com", 0, com, true},
-		{"wwwexample.com", 0, com, true},
-		{"api.example.com", 1, example, true},
-		{"ww.example.com", 1, example, true},
-		{"a.www.example.com", 2, www, true},
-		{"example.org", 0, nil, false},
-		{"", 0, nil, false},
-	}
-	for _, tt := range tests {
-		val, current, ok := root.Get([]byte(tt.key))
-		if val != tt.val || current != tt.current || ok != tt.ok {
-			t.Errorf("Mapping().Get(%q) = %d, %p, %v want %d, %p, %v", tt.key, val, current, ok, tt.val, tt.current, tt.ok)
-		}
-	}
-
-	// A current matches keys from the node it holds, without the ".com" that led to it.
-	if val, current, ok := example.Get([]byte(".example")); val != 1 || current != example || !ok {
-		t.Errorf(`current of ".example.com" Get(".example") = %d, %p, %v want 1, %p, true`, val, current, ok, example)
-	}
-	if val, current, ok := example.Get([]byte("www.example")); val != 2 || current != www || !ok {
-		t.Errorf(`current of ".example.com" Get("www.example") = %d, %p, %v want 2, %p, true`, val, current, ok, www)
-	}
-}
-
 func TestSuffixTrie_String(t *testing.T) {
 	got := suffixTrie(".com", ".example.com", ".org").String()
 	t.Log(got)
@@ -265,8 +234,8 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
 		}
 		// A suffix trie is node for node the mirror image of the trie of the reversed keys.
-		if !mirrored(shapeOf(&mirror.mapping), suffixShapeOf(&mt.mapping)) {
-			t.Fatalf("seed %d: mapping = %s want the mirror image of %s", seed, &mt.mapping, &mirror.mapping)
+		if !mirrored(shapeOf(&mirror.root), suffixShapeOf(&mt.root)) {
+			t.Fatalf("seed %d: mapping = %s want the mirror image of %s", seed, &mt.root, &mirror.root)
 		}
 		var want []string
 		for k := range ref {
@@ -288,19 +257,18 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 		// randomQueries extends keys at their end; reversing makes them share suffixes instead.
 		for _, q := range randomQueries(r, keys) {
 			for _, q := range [][]byte{q, reversed(q)} {
-				val, current, ok := mt.Get(q)
+				val, n, ok := mt.Get(q)
 				wantVal, wantOK := refLongestSuffix(ref, q)
 				if val != wantVal || ok != wantOK {
 					t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
 				}
 				// Values are indexes into keys, so keys[val] is the stored key that matched.
-				// It ends at the same node whether or not q has bytes before it.
-				var wantCurrent *SuffixMapping[int]
+				wantN := 0
 				if ok {
-					_, wantCurrent, _ = mt.Get(keys[val])
+					wantN = len(keys[val])
 				}
-				if current != wantCurrent || ok != (current != nil) {
-					t.Fatalf("seed %d: Get(%q) current = %p want %p, the current for %q", seed, q, current, wantCurrent, keys[val])
+				if n != wantN {
+					t.Fatalf("seed %d: Get(%q) n = %d want %d", seed, q, n, wantN)
 				}
 			}
 		}

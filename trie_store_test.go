@@ -63,7 +63,7 @@ func Test_slabFull(t *testing.T) {
 }
 
 func Test_storeAddBytes(t *testing.T) {
-	var s store[Mapping[int]]
+	var s store[mapping[int]]
 	offs := []uint64{s.addBytes([]byte("abc")), s.addBytes(nil), s.addBytes([]byte("de"))}
 	if offs[0] != 0 || offs[1] != 3 || offs[2] != 3 || !bytes.Equal(s.bytes, []byte("abcde")) {
 		t.Errorf("addBytes() = %v, bytes %q want [0 3 3], %q", offs, s.bytes, "abcde")

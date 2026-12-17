@@ -113,52 +113,60 @@ func Test_suffixMapping_get(t *testing.T) {
 	got.put([]byte{1}, []byte{1})
 	got.put([]byte{9, 7, 5, 4, 3, 2, 1}, []byte{9})
 
-	current9 := mappingOf(
+	// mN is the mapping that holds the node where the key put with value N ends.
+	m9 := mappingOf(
 		at(7, &tnode[[]byte]{zip: []byte{9}, data: []byte{9}, has: true}),
 	)
-	current5 := mappingOf(
-		at(4, &tnode[[]byte]{zip: []byte{5}, data: []byte{5}, has: true, mapping: current9}),
+	m5 := mappingOf(
+		at(4, &tnode[[]byte]{zip: []byte{5}, data: []byte{5}, has: true, mapping: m9}),
 	)
-	current3 := mappingOf(
-		at(2, &tnode[[]byte]{zip: []byte{3}, data: []byte{3}, has: true, mapping: current5}),
+	m3 := mappingOf(
+		at(2, &tnode[[]byte]{zip: []byte{3}, data: []byte{3}, has: true, mapping: m5}),
 	)
-	current1 := mappingOf(
-		at(1, &tnode[[]byte]{zip: nil, data: []byte{1}, has: true, mapping: current3}),
+	m1 := mappingOf(
+		at(1, &tnode[[]byte]{zip: nil, data: []byte{1}, has: true, mapping: m3}),
 	)
+	if !reflect.DeepEqual(suffixShapeOf(got), m1) {
+		t.Errorf("put() = %s, want %s", suffixShapeOf(got), m1)
+	}
 	tests := []struct {
-		key     []byte
-		val     []byte
-		current *tmapping[[]byte]
-		ok      bool
+		key []byte
+		val []byte
+		ok  bool
 	}{
-		{[]byte{}, nil, nil, false},
-		{[]byte{2}, nil, nil, false},
-		{[]byte{1, 2}, nil, nil, false},
-		{[]byte{1}, []byte{1}, current1, true},
-		{[]byte{3, 1}, []byte{1}, current1, true},
-		{[]byte{2, 1}, []byte{1}, current1, true},
-		{[]byte{3, 2, 1}, []byte{3}, current3, true},
-		{[]byte{4, 2, 1}, []byte{1}, current1, true},
-		{[]byte{4, 3, 2, 1}, []byte{3}, current3, true},
-		{[]byte{5, 3, 2, 1}, []byte{3}, current3, true},
-		{[]byte{5, 4, 3, 2, 1}, []byte{5}, current5, true},
-		{[]byte{6, 4, 3, 2, 1}, []byte{3}, current3, true},
-		{[]byte{7, 5, 4, 3, 2, 1}, []byte{5}, current5, true},
-		{[]byte{8, 7, 5, 4, 3, 2, 1}, []byte{5}, current5, true},
-		{[]byte{9, 7, 5, 4, 3, 2, 1}, []byte{9}, current9, true},
-		{[]byte{0, 9, 7, 5, 4, 3, 2, 1}, []byte{9}, current9, true},
+		{[]byte{}, nil, false},
+		{[]byte{2}, nil, false},
+		{[]byte{1, 2}, nil, false},
+		{[]byte{1}, []byte{1}, true},
+		{[]byte{3, 1}, []byte{1}, true},
+		{[]byte{2, 1}, []byte{1}, true},
+		{[]byte{3, 2, 1}, []byte{3}, true},
+		{[]byte{4, 2, 1}, []byte{1}, true},
+		{[]byte{4, 3, 2, 1}, []byte{3}, true},
+		{[]byte{5, 3, 2, 1}, []byte{3}, true},
+		{[]byte{5, 4, 3, 2, 1}, []byte{5}, true},
+		{[]byte{6, 4, 3, 2, 1}, []byte{3}, true},
+		{[]byte{7, 5, 4, 3, 2, 1}, []byte{5}, true},
+		{[]byte{8, 7, 5, 4, 3, 2, 1}, []byte{5}, true},
+		{[]byte{9, 7, 5, 4, 3, 2, 1}, []byte{9}, true},
+		{[]byte{0, 9, 7, 5, 4, 3, 2, 1}, []byte{9}, true},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.key), func(t *testing.T) {
-			val, current, ok := got.Get(tt.key)
+			val, n, ok := got.get(tt.key)
 			if ok != tt.ok {
-				t.Errorf("Get() ok = %v, want %v", ok, tt.ok)
-			}
-			if !reflect.DeepEqual(suffixShapeOf(current), tt.current) {
-				t.Errorf("Get() current = %s, want %s", suffixShapeOf(current), tt.current)
+				t.Errorf("get() ok = %v, want %v", ok, tt.ok)
 			}
 			if !bytes.Equal(val, tt.val) {
-				t.Errorf("Get() val = %v, want %v", val, tt.val)
+				t.Errorf("get() val = %v, want %v", val, tt.val)
+			}
+			wantN := 0
+			if tt.ok {
+				// The length of the key each value was put with.
+				wantN = map[byte]int{1: 1, 3: 3, 5: 5, 9: 7}[tt.val[0]]
+			}
+			if n != wantN {
+				t.Errorf("get() n = %d, want %d", n, wantN)
 			}
 		})
 	}
