@@ -176,6 +176,19 @@ func TestSuffixTrie_String(t *testing.T) {
 	t.Log(suffixTrie(".com", ".example.com", ".org").String())
 }
 
+func Test_bytesDiffReversed(t *testing.T) {
+	r := mrand.New(mrand.NewSource(1))
+	for i := 0; i < 1000; i++ {
+		a, b := randomKey(r, 6), randomKey(r, 6)
+		if r.Intn(3) == 0 {
+			b = append(append([]byte(nil), a[:r.Intn(len(a)+1)]...), b[:r.Intn(len(b)+1)]...)
+		}
+		if got, want := bytesDiffReversed(a, reversed(b)), bytesDiff(a, b); got != want {
+			t.Fatalf("bytesDiffReversed(%q, reversed(%q)) = %d want %d", a, b, got, want)
+		}
+	}
+}
+
 // refLongestSuffix returns the value of the longest key in ref that is a suffix of key.
 func refLongestSuffix(ref map[string]int, key []byte) (val int, ok bool) {
 	best := -1
@@ -192,10 +205,12 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 		r := mrand.New(mrand.NewSource(seed))
 		keys, vals := randomEntries(r, 300)
 		mt := NewSuffixTrie[int]()
+		mirror := NewTrie[int]()
 		ref := map[string]int{}
 		depth := 0
 		for i, k := range keys {
 			mt.Put(k, vals[i])
+			mirror.Put(reversed(k), vals[i])
 			ref[string(k)] = vals[i]
 			if len(k) > depth {
 				depth = len(k)
@@ -204,6 +219,10 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 
 		if mt.Size() != len(ref) || mt.Depth() != depth {
 			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
+		}
+		// A suffix trie is node for node the trie of the reversed keys.
+		if !reflect.DeepEqual(&mt.mapping, &mirror.mapping) {
+			t.Fatalf("seed %d: mapping = %s want %s", seed, &mt.mapping, &mirror.mapping)
 		}
 		var want []string
 		for k := range ref {
@@ -256,5 +275,17 @@ func BenchmarkSuffixTrie_BuildLarge(b *testing.B) {
 		for i, k := range keys {
 			mt.Put(k, i)
 		}
+	}
+}
+
+func BenchmarkSuffixTrie_AllLarge(b *testing.B) {
+	mt := NewSuffixTrie[int]()
+	for i, k := range pathKeys(100000) {
+		mt.Put(k, i)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.All()(func([]byte, int) bool { return true })
 	}
 }
