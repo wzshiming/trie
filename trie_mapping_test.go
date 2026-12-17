@@ -213,15 +213,15 @@ func Test_mapping_get(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.key), func(t *testing.T) {
-			val, current, ok := got.get(nil, tt.key, nil, false)
+			val, current, ok := got.Get(tt.key)
 			if ok != tt.ok {
-				t.Errorf("get() ok = %v, want %v", ok, tt.ok)
+				t.Errorf("Get() ok = %v, want %v", ok, tt.ok)
 			}
 			if !reflect.DeepEqual(current, tt.current) {
-				t.Errorf("get() current = %v, want %v", current, tt.current)
+				t.Errorf("Get() current = %v, want %v", current, tt.current)
 			}
 			if !bytes.Equal(val, tt.val) {
-				t.Errorf("get() val = %v, want %v", val, tt.val)
+				t.Errorf("Get() val = %v, want %v", val, tt.val)
 			}
 			if len(tt.key) == 0 {
 				return

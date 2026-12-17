@@ -1,6 +1,7 @@
 package trie
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"math/bits"
@@ -139,58 +140,25 @@ func (m *Mapping[T]) put(key []byte, val T) (added bool) {
 
 // Get returns the val of the longest stored key that is a prefix of key.
 func (m *Mapping[T]) Get(key []byte) (val T, current *Mapping[T], finish bool) {
-	return m.get(nil, key, val, finish)
-}
-
-func (m *Mapping[T]) get(prev *Mapping[T], key []byte, defaulted T, has bool) (val T, current *Mapping[T], finish bool) {
-	if len(key) == 0 {
-		return defaulted, prev, has
-	}
-	car := key[0]
-	cdr := key[1:]
-
-	child := m.child(car)
-	if child == nil {
-		return defaulted, prev, has
-	}
-
-	if len(child.zip) != 0 {
-		var diff int
-		if len(cdr) != 0 {
-			diff = bytesDiff(child.zip, cdr)
-			if diff == -1 {
-				if child.has {
-					return child.data, m, true
-				}
-				return defaulted, prev, has
+	for len(key) != 0 {
+		child := m.child(key[0])
+		if child == nil || !bytes.HasPrefix(key[1:], child.zip) {
+			break
+		}
+		key = key[1+len(child.zip):]
+		if child.has {
+			val, current, finish = child.data, m, true
+		}
+		if child.mapping == nil {
+			if child.has && len(key) != 0 {
+				// A leaf matched with key bytes left over reports a nil current.
+				current = nil
 			}
+			break
 		}
-
-		if len(child.zip) > diff {
-			return defaulted, prev, has
-		}
-
-		cdr = cdr[diff:]
+		m = child.mapping
 	}
-
-	if len(cdr) == 0 {
-		if child.has {
-			return child.data, m, true
-		}
-		return defaulted, prev, has
-	}
-
-	if child.mapping == nil {
-		if child.has {
-			return child.data, child.mapping, true
-		}
-		return defaulted, prev, has
-	}
-
-	if child.has {
-		return child.mapping.get(m, cdr, child.data, true)
-	}
-	return child.mapping.get(prev, cdr, defaulted, has)
+	return val, current, finish
 }
 
 func bytesDiff(a, b []byte) int {
