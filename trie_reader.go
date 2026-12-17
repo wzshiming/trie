@@ -41,13 +41,14 @@ func (t *Trie[T]) MatchWithReader(r io.Reader) (handler T, prefix []byte, err er
 // cursor matches input against the trie incrementally, so each byte is examined once
 // however the input is split across reads.
 type cursor[T any] struct {
-	// mapping holds the children to try for the next byte when node is nil;
-	// nil once no stored key can extend the input.
+	// mapping holds node, or when node is nil the children to try for the
+	// next byte; nil once no stored key can extend the input.
 	mapping *Mapping[T]
 	// node is the child whose zip is partially matched, or nil between nodes.
 	node *node[T]
-	// zip is how many bytes of node.zip have matched.
-	zip int
+	// zip is the zip of node, and matched how many of its bytes have matched.
+	zip     []byte
+	matched int
 	// val is the value of the longest stored key matched so far, if found.
 	val   T
 	found bool
@@ -65,19 +66,19 @@ func (c *cursor[T]) feed(input []byte) {
 				c.mapping = nil
 				return
 			}
-			c.zip = 0
+			c.zip, c.matched = c.mapping.zip(c.node), 0
 		} else {
-			if c.node.zip[c.zip] != b {
+			if c.zip[c.matched] != b {
 				c.mapping, c.node = nil, nil
 				return
 			}
-			c.zip++
+			c.matched++
 		}
-		if c.zip == len(c.node.zip) {
+		if c.matched == len(c.zip) {
 			if c.node.has {
 				c.val, c.found = c.node.data, true
 			}
-			c.mapping, c.node = c.node.mapping, nil
+			c.mapping, c.node = c.mapping.below(c.node), nil
 		}
 	}
 }

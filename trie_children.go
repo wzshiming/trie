@@ -5,7 +5,7 @@ import (
 )
 
 // children is the children of a trie node, keyed by the byte that leads to each.
-// N is the node type, so the trie and the suffix trie both use it.
+// N is the node type.
 //
 // They are stored sparsely: bitmap marks which bytes have a child,
 // and nodes holds those children in ascending byte order.
