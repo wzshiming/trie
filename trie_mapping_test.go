@@ -33,128 +33,108 @@ func Test_commonPrefix(t *testing.T) {
 	}
 }
 
-type mappingChild[T any] struct {
-	c byte
-	n *node[T]
-}
-
-func at[T any](c byte, n *node[T]) mappingChild[T] {
-	return mappingChild[T]{c, n}
-}
-
-func mappingOf[T any](children ...mappingChild[T]) *Mapping[T] {
-	var m Mapping[T]
-	for _, child := range children {
-		m.setChild(child.c, *child.n)
-	}
-	return &m
-}
-
 func Test_mapping_put_1(t *testing.T) {
-	got := &Mapping[[]byte]{}
-	var arena trieArena[Mapping[[]byte]]
-	got.put([]byte{1, 2, 3}, []byte{0}, &arena)
+	got := rootMapping[[]byte]()
+	got.put([]byte{1, 2, 3}, []byte{0})
 	want1 := mappingOf(
-		at(1, &node[[]byte]{zip: []byte{2, 3}, data: []byte{0}, has: true}),
+		at(1, &tnode[[]byte]{zip: []byte{2, 3}, data: []byte{0}, has: true}),
 	)
 
-	if !reflect.DeepEqual(got, want1) {
-		t.Errorf("put() = %s, want %s", got, want1)
+	if !reflect.DeepEqual(shapeOf(got), want1) {
+		t.Errorf("put() = %s, want %s", shapeOf(got), want1)
 	}
 
-	got.put([]byte{1, 2, 3, 4, 5}, []byte{1}, &arena)
+	got.put([]byte{1, 2, 3, 4, 5}, []byte{1})
 	want2 := mappingOf(
-		at(1, &node[[]byte]{zip: []byte{2, 3}, data: []byte{0}, has: true, mapping: mappingOf(
-			at(4, &node[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
+		at(1, &tnode[[]byte]{zip: []byte{2, 3}, data: []byte{0}, has: true, mapping: mappingOf(
+			at(4, &tnode[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
 		)}),
 	)
-	if !reflect.DeepEqual(got, want2) {
-		t.Errorf("put() = %s, want %s", got, want2)
+	if !reflect.DeepEqual(shapeOf(got), want2) {
+		t.Errorf("put() = %s, want %s", shapeOf(got), want2)
 	}
-	got.put([]byte{1, 2, 4, 5}, []byte{2}, &arena)
+	got.put([]byte{1, 2, 4, 5}, []byte{2})
 	want3 := mappingOf(
-		at(1, &node[[]byte]{zip: []byte{2}, data: nil, mapping: mappingOf(
-			at(3, &node[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
-				at(4, &node[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
+		at(1, &tnode[[]byte]{zip: []byte{2}, data: nil, mapping: mappingOf(
+			at(3, &tnode[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
+				at(4, &tnode[[]byte]{zip: []byte{5}, data: []byte{1}, has: true}),
 			)}),
-			at(4, &node[[]byte]{zip: []byte{5}, data: []byte{2}, has: true}),
+			at(4, &tnode[[]byte]{zip: []byte{5}, data: []byte{2}, has: true}),
 		)}),
 	)
 
-	if !reflect.DeepEqual(got, want3) {
-		t.Errorf("put() = %s, want %s", got, want3)
+	if !reflect.DeepEqual(shapeOf(got), want3) {
+		t.Errorf("put() = %s, want %s", shapeOf(got), want3)
 	}
 }
 
 func Test_mapping_put_2(t *testing.T) {
-	got := &Mapping[[]byte]{}
-	var arena trieArena[Mapping[[]byte]]
-	got.put([]byte{1}, []byte{0}, &arena)
+	got := rootMapping[[]byte]()
+	got.put([]byte{1}, []byte{0})
 	want1 := mappingOf(
-		at(1, &node[[]byte]{zip: nil, data: []byte{0}, has: true}),
+		at(1, &tnode[[]byte]{zip: nil, data: []byte{0}, has: true}),
 	)
 
-	if !reflect.DeepEqual(got, want1) {
-		t.Errorf("put() = %s, want %s", got, want1)
+	if !reflect.DeepEqual(shapeOf(got), want1) {
+		t.Errorf("put() = %s, want %s", shapeOf(got), want1)
 	}
 
-	got.put([]byte{1, 2, 3}, []byte{1}, &arena)
+	got.put([]byte{1, 2, 3}, []byte{1})
 	want2 := mappingOf(
-		at(1, &node[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
-			at(2, &node[[]byte]{zip: []byte{3}, data: []byte{1}, has: true}),
+		at(1, &tnode[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
+			at(2, &tnode[[]byte]{zip: []byte{3}, data: []byte{1}, has: true}),
 		)}),
 	)
 
-	if !reflect.DeepEqual(got, want2) {
-		t.Errorf("put() = %s, want %s", got, want2)
+	if !reflect.DeepEqual(shapeOf(got), want2) {
+		t.Errorf("put() = %s, want %s", shapeOf(got), want2)
 	}
-	got.put([]byte{1, 2}, []byte{2}, &arena)
+	got.put([]byte{1, 2}, []byte{2})
 	want3 := mappingOf(
-		at(1, &node[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
-			at(2, &node[[]byte]{zip: nil, data: []byte{2}, has: true, mapping: mappingOf(
-				at(3, &node[[]byte]{zip: nil, data: []byte{1}, has: true}),
+		at(1, &tnode[[]byte]{zip: nil, data: []byte{0}, has: true, mapping: mappingOf(
+			at(2, &tnode[[]byte]{zip: nil, data: []byte{2}, has: true, mapping: mappingOf(
+				at(3, &tnode[[]byte]{zip: nil, data: []byte{1}, has: true}),
 			)}),
 		)}),
 	)
 
-	if !reflect.DeepEqual(got, want3) {
-		t.Errorf("put() = %s, want %s", got, want3)
+	if !reflect.DeepEqual(shapeOf(got), want3) {
+		t.Errorf("put() = %s, want %s", shapeOf(got), want3)
 	}
 }
 
 func Test_mapping_get(t *testing.T) {
-	got := &Mapping[[]byte]{}
-	var arena trieArena[Mapping[[]byte]]
-	got.put([]byte{1, 2, 3}, []byte{3}, &arena)
-	got.put([]byte{1, 2, 3, 4, 5}, []byte{5}, &arena)
-	got.put([]byte{1, 2, 3, 4, 5, 6}, []byte{6}, &arena)
-	got.put([]byte{1}, []byte{1}, &arena)
-	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 8}, []byte{8}, &arena)
-	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 9, 9}, []byte{9}, &arena)
+	got := rootMapping[[]byte]()
+	got.put([]byte{1, 2, 3}, []byte{3})
+	got.put([]byte{1, 2, 3, 4, 5}, []byte{5})
+	got.put([]byte{1, 2, 3, 4, 5, 6}, []byte{6})
+	got.put([]byte{1}, []byte{1})
+	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 8}, []byte{8})
+	got.put([]byte{1, 2, 3, 4, 5, 6, 7, 9, 9}, []byte{9})
 
 	current7 := mappingOf(
-		at(7, &node[[]byte]{zip: nil, mapping: mappingOf(
-			at(8, &node[[]byte]{zip: nil, data: []byte{8}, has: true}),
-			at(9, &node[[]byte]{zip: []byte{9}, data: []byte{9}, has: true}),
+		at(7, &tnode[[]byte]{zip: nil, mapping: mappingOf(
+			at(8, &tnode[[]byte]{zip: nil, data: []byte{8}, has: true}),
+			at(9, &tnode[[]byte]{zip: []byte{9}, data: []byte{9}, has: true}),
 		)}),
 	)
 	current6 := mappingOf(
-		at(6, &node[[]byte]{zip: nil, data: []byte{6}, has: true, mapping: current7}),
+		at(6, &tnode[[]byte]{zip: nil, data: []byte{6}, has: true, mapping: current7}),
 	)
 	current5 := mappingOf(
-		at(4, &node[[]byte]{zip: []byte{5}, data: []byte{5}, has: true, mapping: current6}),
+		at(4, &tnode[[]byte]{zip: []byte{5}, data: []byte{5}, has: true, mapping: current6}),
 	)
 	current3 := mappingOf(
-		at(2, &node[[]byte]{zip: []byte{3}, data: []byte{3}, has: true, mapping: current5}),
+		at(2, &tnode[[]byte]{zip: []byte{3}, data: []byte{3}, has: true, mapping: current5}),
 	)
 	current1 := mappingOf(
-		at(1, &node[[]byte]{zip: nil, data: []byte{1}, has: true, mapping: current3}),
+		at(1, &tnode[[]byte]{zip: nil, data: []byte{1}, has: true, mapping: current3}),
 	)
 	tests := []struct {
 		key       []byte
 		defaulted []byte
 		val       []byte
-		current   *Mapping[[]byte]
+		current   *tmapping[[]byte]
 		ok        bool
 		more      bool
 	}{
@@ -173,9 +153,9 @@ func Test_mapping_get(t *testing.T) {
 		{[]byte{1, 2, 3, 4, 5, 7}, nil, []byte{5}, current5, true, false},
 		{[]byte{1, 2, 3, 4, 5, 6, 7}, nil, []byte{6}, current6, true, true},
 		{[]byte{1, 2, 3, 4, 5, 6, 8}, nil, []byte{6}, current6, true, false},
-		{[]byte{1, 2, 3, 4, 5, 6, 7, 8}, nil, []byte{8}, current7.child(7).mapping, true, false},
-		{[]byte{1, 2, 3, 4, 5, 6, 7, 8, 9}, nil, []byte{8}, current7.child(7).mapping, true, false},
-		{[]byte{1, 2, 3, 4, 5, 6, 7, 9, 9}, nil, []byte{9}, current7.child(7).mapping, true, false},
+		{[]byte{1, 2, 3, 4, 5, 6, 7, 8}, nil, []byte{8}, current7.children[0].n.mapping, true, false},
+		{[]byte{1, 2, 3, 4, 5, 6, 7, 8, 9}, nil, []byte{8}, current7.children[0].n.mapping, true, false},
+		{[]byte{1, 2, 3, 4, 5, 6, 7, 9, 9}, nil, []byte{9}, current7.children[0].n.mapping, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.key), func(t *testing.T) {
@@ -183,8 +163,8 @@ func Test_mapping_get(t *testing.T) {
 			if ok != tt.ok {
 				t.Errorf("Get() ok = %v, want %v", ok, tt.ok)
 			}
-			if !reflect.DeepEqual(current, tt.current) {
-				t.Errorf("Get() current = %v, want %v", current, tt.current)
+			if !reflect.DeepEqual(shapeOf(current), tt.current) {
+				t.Errorf("Get() current = %s, want %s", shapeOf(current), tt.current)
 			}
 			if !bytes.Equal(val, tt.val) {
 				t.Errorf("Get() val = %v, want %v", val, tt.val)

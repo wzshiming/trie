@@ -265,7 +265,7 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
 		}
 		// A suffix trie is node for node the mirror image of the trie of the reversed keys.
-		if !mirrored(&mirror.mapping, &mt.mapping) {
+		if !mirrored(shapeOf(&mirror.mapping), suffixShapeOf(&mt.mapping)) {
 			t.Fatalf("seed %d: mapping = %s want the mirror image of %s", seed, &mt.mapping, &mirror.mapping)
 		}
 		var want []string
