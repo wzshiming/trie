@@ -336,6 +336,25 @@ func BenchmarkTrie_GetLarge(b *testing.B) {
 	}
 }
 
+// BenchmarkTrie_GetDeep looks up 32-byte keys over a two-letter alphabet:
+// about 17 levels of branching followed by long compressed segments.
+func BenchmarkTrie_GetDeep(b *testing.B) {
+	r := mrand.New(mrand.NewSource(1))
+	keys := make([][]byte, 100000)
+	for i := range keys {
+		keys[i] = make([]byte, 32)
+		for j := range keys[i] {
+			keys[i][j] = "ab"[r.Intn(2)]
+		}
+	}
+	mt := pathTrie(keys)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.Get(keys[i%len(keys)])
+	}
+}
+
 func BenchmarkTrie_WalkLarge(b *testing.B) {
 	mt := pathTrie(pathKeys(100000))
 	b.ReportAllocs()
