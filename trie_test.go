@@ -459,11 +459,56 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 		}
 
 		for _, q := range randomQueries(r, keys) {
-			val, _, ok := mt.Get(q)
+			val, current, ok := mt.Get(q)
 			wantVal, wantOK := refLongest(ref, q)
 			if val != wantVal || ok != wantOK {
 				t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
 			}
+			// Values are indexes into keys, so keys[val] is the stored key that matched.
+			// It ends at the same node whether or not q has bytes after it.
+			var wantCurrent *Mapping[int]
+			if ok {
+				_, wantCurrent, _ = mt.Get(keys[val])
+			}
+			if current != wantCurrent || ok != (current != nil) {
+				t.Fatalf("seed %d: Get(%q) current = %p want %p, the current for %q", seed, q, current, wantCurrent, keys[val])
+			}
 		}
 	}
+}
+
+func TestTrie_All(t *testing.T) {
+	mt := NewTrie[int]()
+	for i, k := range []string{"b", "ab", "a", "abc", "c", "bcd"} {
+		mt.Put([]byte(k), i)
+	}
+	var keys []string
+	var vals []int
+	mt.All()(func(k []byte, v int) bool {
+		keys = append(keys, string(k))
+		vals = append(vals, v)
+		return true
+	})
+	if want := []string{"a", "ab", "abc", "b", "bcd", "c"}; !reflect.DeepEqual(keys, want) {
+		t.Errorf("All() keys = %q want %q", keys, want)
+	}
+	if want := []int{2, 1, 3, 0, 5, 4}; !reflect.DeepEqual(vals, want) {
+		t.Errorf("All() values = %v want %v", vals, want)
+	}
+
+	for stop := 1; stop <= len(keys); stop++ {
+		var got []string
+		mt.All()(func(k []byte, v int) bool {
+			got = append(got, string(k))
+			return len(got) < stop
+		})
+		if !reflect.DeepEqual(got, keys[:stop]) {
+			t.Errorf("All() stopping after %d keys = %q want %q", stop, got, keys[:stop])
+		}
+	}
+
+	NewTrie[int]().All()(func(k []byte, v int) bool {
+		t.Errorf("All() on an empty trie yielded %q", k)
+		return true
+	})
 }

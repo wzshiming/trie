@@ -7,9 +7,10 @@
 Trie is a Compressed Prefix Tree Implementation in Golang Generic.
 
 - `Put` is not safe to run concurrently with any other operation on the same trie.
-- Once construction is finished, read-only operations on the trie (`Get`, `Walk`, `Keys`, `Size`, `Depth`, `String`, `MatchWithReader`) may run concurrently.
+- Once construction is finished, read-only operations on the trie (`Get`, `Walk`, `All`, `Keys`, `Size`, `Depth`, `String`, `MatchWithReader`) may run concurrently.
 - `Put` copies the key; the caller keeps ownership of the passed slice.
 - `Get` returns the value of the longest stored key that is a prefix of the lookup key.
+- `All` visits keys in ascending order and is an `iter.Seq2` that can stop early. `Walk` and `Keys` are deprecated in favour of `All`.
 - There is no deletion; removing keys means building a new trie.
 
 ## License

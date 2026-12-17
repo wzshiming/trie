@@ -49,15 +49,19 @@ func (m *Mapping[T]) setChild(c byte, n *node[T]) {
 	m.children[i] = n
 }
 
-// each calls f for every child in ascending byte order.
-func (m *Mapping[T]) each(f func(c byte, n *node[T])) {
+// each calls f for every child in ascending byte order until f returns false,
+// and reports whether it visited every child.
+func (m *Mapping[T]) each(f func(c byte, n *node[T]) bool) bool {
 	i := 0
 	for word, w := range m.bitmap {
 		for ; w != 0; w &= w - 1 {
-			f(byte(word<<6|bits.TrailingZeros64(w)), m.children[i])
+			if !f(byte(word<<6|bits.TrailingZeros64(w)), m.children[i]) {
+				return false
+			}
 			i++
 		}
 	}
+	return true
 }
 
 func (m *Mapping[T]) String() string {
@@ -68,10 +72,11 @@ func (m *Mapping[T]) String() string {
 }
 
 func (m *Mapping[T]) deepString(w io.Writer, key []byte, deep int) {
-	m.each(func(c byte, v *node[T]) {
+	m.each(func(c byte, v *node[T]) bool {
 		deepin(w, deep)
 		fmt.Fprintf(w, "[%d] %q:\n", c, []byte{c})
 		v.deepString(w, append(key, c), deep+1)
+		return true
 	})
 	if len(m.children) == 0 {
 		deepin(w, deep)
@@ -79,21 +84,21 @@ func (m *Mapping[T]) deepString(w io.Writer, key []byte, deep int) {
 	}
 }
 
-func (m *Mapping[T]) walk(buf []byte, f func(k []byte, v T)) {
-	m.each(func(c byte, v *node[T]) {
+// walk calls f, in ascending key order, for every key under m with buf prepended,
+// until f returns false, and reports whether it visited every key.
+func (m *Mapping[T]) walk(buf []byte, f func(k []byte, v T) bool) bool {
+	return m.each(func(c byte, v *node[T]) bool {
 		tmp := buf
 		tmp = append(tmp, c)
 		if len(v.zip) != 0 {
 			tmp = append(tmp, v.zip...)
 		}
 
-		if v.has {
-			f(tmp, v.data)
+		if v.has && !f(tmp, v.data) {
+			return false
 		}
 
-		if v.mapping != nil {
-			v.mapping.walk(tmp, f)
-		}
+		return v.mapping == nil || v.mapping.walk(tmp, f)
 	})
 }
 
@@ -139,6 +144,9 @@ func (m *Mapping[T]) put(key []byte, val T) (added bool) {
 }
 
 // Get returns the val of the longest stored key that is a prefix of key.
+// current is the Mapping holding the node where that stored key ends,
+// and finish reports whether any stored key matched; if none did, val is
+// the zero value and current is nil.
 func (m *Mapping[T]) Get(key []byte) (val T, current *Mapping[T], finish bool) {
 	for len(key) != 0 {
 		child := m.child(key[0])
@@ -150,10 +158,6 @@ func (m *Mapping[T]) Get(key []byte) (val T, current *Mapping[T], finish bool) {
 			val, current, finish = child.data, m, true
 		}
 		if child.mapping == nil {
-			if child.has && len(key) != 0 {
-				// A leaf matched with key bytes left over reports a nil current.
-				current = nil
-			}
 			break
 		}
 		m = child.mapping
