@@ -1,6 +1,7 @@
 package trie
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -98,6 +99,42 @@ func (m suffixMapping[T]) walk(buf []byte, off int, f func(k []byte, v T) bool) 
 		below := m.below(v)
 		return below.children == nil || below.walk(buf, tmp, f)
 	})
+}
+
+// walkSuffix is walk for the keys under m that end with suffix alone.
+func (m suffixMapping[T]) walkSuffix(buf []byte, off int, suffix []byte, f func(k []byte, v T) bool) bool {
+	for len(suffix) != 0 {
+		last := len(suffix) - 1
+		child := m.child(m.store, suffix[last])
+		if child == nil {
+			return true
+		}
+		zip, rest := m.zip(child), suffix[:last]
+		off--
+		buf[off] = suffix[last]
+		off -= len(zip)
+		copy(buf[off:], zip)
+		if len(rest) <= len(zip) {
+			// The suffix starts in the zip, if they agree: every key from
+			// this child on ends with it, and no other does.
+			if !bytes.HasSuffix(zip, rest) {
+				return true
+			}
+			if child.has && !f(buf[off:], child.data) {
+				return false
+			}
+			below := m.below(child)
+			return below.children == nil || below.walk(buf, off, f)
+		}
+		if !bytes.HasSuffix(rest, zip) {
+			return true
+		}
+		suffix = rest[:len(rest)-len(zip)]
+		if m = m.below(child); m.children == nil {
+			return true
+		}
+	}
+	return m.walk(buf, off, f)
 }
 
 func (m suffixMapping[T]) put(key []byte, val T) (added bool) {

@@ -41,6 +41,48 @@ func (t *Trie[T]) All() func(yield func(k []byte, v T) bool) {
 	}
 }
 
+// WithPrefix returns an iterator over the keys that start with prefix, and
+// their values, in ascending key order: what All yields of them. An empty
+// prefix is one that every key starts with. As with All, the key is a reused
+// buffer, valid only until the next iteration.
+func (t *Trie[T]) WithPrefix(prefix []byte) func(yield func(k []byte, v T) bool) {
+	return func(yield func(k []byte, v T) bool) {
+		buf := make([]byte, 0, t.depth)
+		t.mapping().walkPrefix(buf, prefix, yield)
+	}
+}
+
+// Prefixes returns an iterator over the stored keys that are prefixes of
+// key, and their values, from the shortest to the longest, which is the one
+// Get returns. Each is yielded as the part of key that it is, key[:n], not
+// as a copy of it.
+func (t *Trie[T]) Prefixes(key []byte) func(yield func(k []byte, v T) bool) {
+	return func(yield func(k []byte, v T) bool) {
+		s := &t.store
+		m := &s.root
+		rest := key
+		for len(rest) != 0 {
+			child := m.child(s, rest[0])
+			if child == nil {
+				return
+			}
+			rest = rest[1:]
+			zip := s.bytes[child.zip : child.zip+uint64(child.zipLen)]
+			if !bytes.HasPrefix(rest, zip) {
+				return
+			}
+			rest = rest[len(zip):]
+			if n := len(key) - len(rest); child.has && !yield(key[:n:n], child.data) {
+				return
+			}
+			if child.mapping == 0 {
+				return
+			}
+			m = s.mappings.at(child.mapping)
+		}
+	}
+}
+
 // Put sets the val in the trie for a key; the key is copied, an empty key is rejected.
 func (t *Trie[T]) Put(key []byte, val T) (finish bool) {
 	if len(key) == 0 {

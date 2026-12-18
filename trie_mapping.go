@@ -1,6 +1,7 @@
 package trie
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -94,6 +95,39 @@ func (m mapping[T]) walk(buf []byte, f func(k []byte, v T) bool) bool {
 		below := m.below(v)
 		return below.children == nil || below.walk(tmp, f)
 	})
+}
+
+// walkPrefix is walk for the keys under m that start with prefix alone.
+func (m mapping[T]) walkPrefix(buf, prefix []byte, f func(k []byte, v T) bool) bool {
+	for len(prefix) != 0 {
+		child := m.child(m.store, prefix[0])
+		if child == nil {
+			return true
+		}
+		zip, rest := m.zip(child), prefix[1:]
+		buf = append(buf, prefix[0])
+		buf = append(buf, zip...)
+		if len(rest) <= len(zip) {
+			// The prefix ends in the zip, if they agree: every key from
+			// this child on starts with it, and no other does.
+			if !bytes.HasPrefix(zip, rest) {
+				return true
+			}
+			if child.has && !f(buf, child.data) {
+				return false
+			}
+			below := m.below(child)
+			return below.children == nil || below.walk(buf, f)
+		}
+		if !bytes.HasPrefix(rest, zip) {
+			return true
+		}
+		prefix = rest[len(zip):]
+		if m = m.below(child); m.children == nil {
+			return true
+		}
+	}
+	return m.walk(buf, f)
 }
 
 func (m mapping[T]) put(key []byte, val T) (added bool) {

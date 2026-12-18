@@ -39,6 +39,36 @@ func ExampleSuffixTrie_Get() {
 	// example.org: "" false, subdomain "example.org"
 }
 
+func ExampleSuffixTrie_WithSuffix() {
+	mt := NewSuffixTrie[string]()
+	mt.Put([]byte("www.example.com"), "www")
+	mt.Put([]byte("api.example.com"), "api")
+	mt.Put([]byte("example.org"), "org")
+
+	mt.WithSuffix([]byte(".example.com"))(func(k []byte, v string) bool {
+		fmt.Printf("%s: %q\n", k, v)
+		return true
+	})
+	// Output:
+	// api.example.com: "api"
+	// www.example.com: "www"
+}
+
+func ExampleSuffixTrie_Suffixes() {
+	mt := NewSuffixTrie[string]()
+	mt.Put([]byte(".com"), "com")
+	mt.Put([]byte(".example.com"), "example")
+	mt.Put([]byte(".org"), "org")
+
+	mt.Suffixes([]byte("www.example.com"))(func(k []byte, v string) bool {
+		fmt.Printf("%s: %q\n", k, v)
+		return true
+	})
+	// Output:
+	// .com: "com"
+	// .example.com: "example"
+}
+
 func reversed(s []byte) []byte {
 	out := make([]byte, len(s))
 	for i, c := range s {
@@ -278,6 +308,34 @@ func TestSuffixTrie_RandomAgainstReference(t *testing.T) {
 			// randomQueries extends keys at their end; reversing makes them share suffixes instead.
 			for _, q := range randomQueries(r, keys) {
 				for _, q := range [][]byte{q, reversed(q)} {
+					// The keys that q is a suffix of, and those that are suffixes of q.
+					var under, over []string
+					for _, k := range want {
+						if bytes.HasSuffix([]byte(k), q) {
+							under = append(under, k)
+						}
+					}
+					for n := 1; n <= len(q); n++ {
+						if _, ok := ref[string(q[len(q)-n:])]; ok {
+							over = append(over, string(q[len(q)-n:]))
+						}
+					}
+					for what, seq := range map[string]func(func([]byte, int) bool){"WithSuffix": mt.WithSuffix(q), "Suffixes": mt.Suffixes(q)} {
+						wantKeys := under
+						if what == "Suffixes" {
+							wantKeys = over
+						}
+						gotKeys, gotVals := collect(seq)
+						if !reflect.DeepEqual(gotKeys, wantKeys) {
+							t.Fatalf("seed %d: %s(%q) keys = %q want %q", seed, what, q, gotKeys, wantKeys)
+						}
+						for i, k := range gotKeys {
+							if gotVals[i] != ref[k] {
+								t.Fatalf("seed %d: %s(%q) %q = %d want %d", seed, what, q, k, gotVals[i], ref[k])
+							}
+						}
+					}
+
 					val, n, ok := mt.Get(q)
 					wantVal, wantOK := refLongestSuffix(ref, q)
 					if val != wantVal || ok != wantOK {
@@ -363,4 +421,75 @@ func BenchmarkSuffixTrie_AllLargeCompact(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		mt.All()(func([]byte, int) bool { return true })
 	}
+}
+
+func TestSuffixTrie_WithSuffix(t *testing.T) {
+	mt := suffixTrie("b", "ba", "a", "cba", "dba", "edcba", "c", "dcb", "x.example.com", "y.sample.com", ".net")
+	all, vals := suffixAll(mt)
+	for _, suffix := range []string{
+		"", "a", "ba", "cba", "dcba", "edcba", "fedcba", "xba", "b", "cb", "dcb", "db", "c", "x",
+		// One that starts in the bytes a node compresses, at their start,
+		// and before them, and ones at odds with those bytes.
+		"m", "com", ".com", "ample.com", "xample.com", ".example.com", "x.example.com", "yx.example.com", "z.example.com", ".net", "x.net",
+		"xm", "xom", ".cxm", "xmple.com",
+	} {
+		var want []string
+		var wantVals []int
+		for i, k := range all {
+			if strings.HasSuffix(k, suffix) {
+				want, wantVals = append(want, k), append(wantVals, vals[i])
+			}
+		}
+		stops(t, fmt.Sprintf("WithSuffix(%q)", suffix), mt.WithSuffix([]byte(suffix)), want)
+		if _, got := collect(mt.WithSuffix([]byte(suffix))); !reflect.DeepEqual(got, wantVals) {
+			t.Errorf("WithSuffix(%q) values = %v want %v", suffix, got, wantVals)
+		}
+	}
+
+	NewSuffixTrie[int]().WithSuffix([]byte("a"))(func(k []byte, v int) bool {
+		t.Errorf("WithSuffix() on an empty trie yielded %q", k)
+		return true
+	})
+}
+
+func TestSuffixTrie_Suffixes(t *testing.T) {
+	mt := suffixTrie("a", "cba", "dcba", "dba", "b", ".com", ".example.com")
+	tests := []struct {
+		key  string
+		want []string
+		vals []int
+	}{
+		{"", nil, nil},
+		{"a", []string{"a"}, []int{0}},
+		{"ba", []string{"a"}, []int{0}},
+		{"edcba", []string{"a", "cba", "dcba"}, []int{0, 1, 2}},
+		{"dba", []string{"a", "dba"}, []int{0, 3}},
+		{"xba", []string{"a"}, []int{0}},
+		{"ab", []string{"b"}, []int{4}},
+		{"c", nil, nil},
+		// Short of the bytes a node compresses, and at odds with them.
+		{"com", nil, nil},
+		{".example.xom", nil, nil},
+		{"www.example.com", []string{".com", ".example.com"}, []int{5, 6}},
+		{"www.sample.com", []string{".com"}, []int{5}},
+	}
+	for _, tt := range tests {
+		key := []byte(tt.key)
+		stops(t, fmt.Sprintf("Suffixes(%q)", tt.key), mt.Suffixes(key), tt.want)
+		if _, got := collect(mt.Suffixes(key)); !reflect.DeepEqual(got, tt.vals) {
+			t.Errorf("Suffixes(%q) values = %v want %v", tt.key, got, tt.vals)
+		}
+		// Each is the end of key itself, with no room for more.
+		mt.Suffixes(key)(func(k []byte, v int) bool {
+			if &k[len(k)-1] != &key[len(key)-1] || cap(k) != len(k) {
+				t.Errorf("Suffixes(%q) yielded %q with cap %d want key[%d:] with no more", tt.key, k, cap(k), len(key)-len(k))
+			}
+			return true
+		})
+	}
+
+	NewSuffixTrie[int]().Suffixes([]byte("a"))(func(k []byte, v int) bool {
+		t.Errorf("Suffixes() on an empty trie yielded %q", k)
+		return true
+	})
 }

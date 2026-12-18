@@ -45,6 +45,49 @@ func (t *SuffixTrie[T]) All() func(yield func(k []byte, v T) bool) {
 	}
 }
 
+// WithSuffix returns an iterator over the keys that end with suffix, and
+// their values, in ascending order of the reversed keys: what All yields of
+// them. An empty suffix is one that every key ends with. As with All, the
+// key is a reused buffer, valid only until the next iteration.
+func (t *SuffixTrie[T]) WithSuffix(suffix []byte) func(yield func(k []byte, v T) bool) {
+	return func(yield func(k []byte, v T) bool) {
+		buf := make([]byte, t.depth)
+		t.mapping().walkSuffix(buf, len(buf), suffix, yield)
+	}
+}
+
+// Suffixes returns an iterator over the stored keys that are suffixes of
+// key, and their values, from the shortest to the longest, which is the one
+// Get returns. Each is yielded as the part of key that it is,
+// key[len(key)-n:], not as a copy of it.
+func (t *SuffixTrie[T]) Suffixes(key []byte) func(yield func(k []byte, v T) bool) {
+	return func(yield func(k []byte, v T) bool) {
+		s := &t.store
+		m := &s.root
+		rest := key
+		for len(rest) != 0 {
+			last := len(rest) - 1
+			child := m.child(s, rest[last])
+			if child == nil {
+				return
+			}
+			rest = rest[:last]
+			zip := s.bytes[child.zip : child.zip+uint64(child.zipLen)]
+			if !bytes.HasSuffix(rest, zip) {
+				return
+			}
+			rest = rest[:len(rest)-len(zip)]
+			if child.has && !yield(key[len(rest):len(key):len(key)], child.data) {
+				return
+			}
+			if child.mapping == 0 {
+				return
+			}
+			m = s.mappings.at(child.mapping)
+		}
+	}
+}
+
 // Put sets the val in the trie for a key; the key is copied, an empty key is rejected.
 func (t *SuffixTrie[T]) Put(key []byte, val T) (finish bool) {
 	if len(key) == 0 {
