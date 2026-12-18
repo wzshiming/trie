@@ -7,6 +7,7 @@ import (
 	mrand "math/rand"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -23,6 +24,39 @@ func ExampleTrie_Get() {
 	// /api/v1/users: "v1" true, rest "users"
 	// /api/v2/users: "api" true, rest "v2/users"
 	// /static/app.js: "" false, rest "/static/app.js"
+}
+
+func ExampleTrie_WithPrefix() {
+	mt := NewTrie[string]()
+	mt.Put([]byte("/api/v1/users"), "users")
+	mt.Put([]byte("/api/v1/teams"), "teams")
+	mt.Put([]byte("/api/v2/users"), "users v2")
+	mt.Put([]byte("/static/"), "static")
+
+	mt.WithPrefix([]byte("/api/v1/"))(func(k []byte, v string) bool {
+		fmt.Printf("%s: %q\n", k, v)
+		return true
+	})
+	// Output:
+	// /api/v1/teams: "teams"
+	// /api/v1/users: "users"
+}
+
+func ExampleTrie_Prefixes() {
+	mt := NewTrie[string]()
+	mt.Put([]byte("/"), "root")
+	mt.Put([]byte("/api/"), "api")
+	mt.Put([]byte("/api/v1/"), "v1")
+	mt.Put([]byte("/api/v2/"), "v2")
+
+	mt.Prefixes([]byte("/api/v1/users"))(func(k []byte, v string) bool {
+		fmt.Printf("%s: %q\n", k, v)
+		return true
+	})
+	// Output:
+	// /: "root"
+	// /api/: "api"
+	// /api/v1/: "v1"
 }
 
 func TestTrie_GetEmptyAndZero(t *testing.T) {
@@ -569,6 +603,34 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 			}
 
 			for _, q := range randomQueries(r, keys) {
+				// The keys that q is a prefix of, and those that are prefixes of q.
+				var under, over []string
+				for _, k := range want {
+					if bytes.HasPrefix([]byte(k), q) {
+						under = append(under, k)
+					}
+				}
+				for n := 1; n <= len(q); n++ {
+					if _, ok := ref[string(q[:n])]; ok {
+						over = append(over, string(q[:n]))
+					}
+				}
+				for what, seq := range map[string]func(func([]byte, int) bool){"WithPrefix": mt.WithPrefix(q), "Prefixes": mt.Prefixes(q)} {
+					wantKeys := under
+					if what == "Prefixes" {
+						wantKeys = over
+					}
+					gotKeys, gotVals := collect(seq)
+					if !reflect.DeepEqual(gotKeys, wantKeys) {
+						t.Fatalf("seed %d: %s(%q) keys = %q want %q", seed, what, q, gotKeys, wantKeys)
+					}
+					for i, k := range gotKeys {
+						if gotVals[i] != ref[k] {
+							t.Fatalf("seed %d: %s(%q) %q = %d want %d", seed, what, q, k, gotVals[i], ref[k])
+						}
+					}
+				}
+
 				val, n, ok := mt.Get(q)
 				wantVal, wantOK := refLongest(ref, q)
 				if val != wantVal || ok != wantOK {
@@ -619,6 +681,112 @@ func TestTrie_All(t *testing.T) {
 
 	NewTrie[int]().All()(func(k []byte, v int) bool {
 		t.Errorf("All() on an empty trie yielded %q", k)
+		return true
+	})
+}
+
+// collect returns the keys and values that seq yields, copying each key.
+func collect(seq func(yield func(k []byte, v int) bool)) (keys []string, vals []int) {
+	seq(func(k []byte, v int) bool {
+		keys = append(keys, string(k))
+		vals = append(vals, v)
+		return true
+	})
+	return keys, vals
+}
+
+// stops checks that seq yields the keys want, and stops when told to after
+// each number of them.
+func stops(t *testing.T, what string, seq func(yield func(k []byte, v int) bool), want []string) {
+	t.Helper()
+	if got, _ := collect(seq); !reflect.DeepEqual(got, want) {
+		t.Errorf("%s keys = %q want %q", what, got, want)
+	}
+	for stop := 1; stop <= len(want); stop++ {
+		var got []string
+		seq(func(k []byte, v int) bool {
+			got = append(got, string(k))
+			return len(got) < stop
+		})
+		if !reflect.DeepEqual(got, want[:stop]) {
+			t.Errorf("%s stopping after %d keys = %q want %q", what, stop, got, want[:stop])
+		}
+	}
+}
+
+func TestTrie_WithPrefix(t *testing.T) {
+	keys := []string{"b", "ab", "a", "abc", "abd", "abcde", "c", "bcd", "/api/v1/x", "/api/v2/y", "/apx"}
+	mt := NewTrie[int]()
+	for i, k := range keys {
+		mt.Put([]byte(k), i)
+	}
+	all, vals := collect(mt.All())
+	for _, prefix := range []string{
+		"", "a", "ab", "abc", "abcd", "abcde", "abcdef", "abx", "b", "bc", "bcd", "bd", "c", "x",
+		// One that ends in the bytes a node compresses, at their end, and
+		// past them, and ones at odds with those bytes.
+		"/", "/ap", "/api/", "/api/v", "/api/v1", "/api/v1/x", "/api/v1/xy", "/api/v3", "/apx", "/apy", "/x", "/ax", "/api/x",
+	} {
+		var want []string
+		var wantVals []int
+		for i, k := range all {
+			if strings.HasPrefix(k, prefix) {
+				want, wantVals = append(want, k), append(wantVals, vals[i])
+			}
+		}
+		stops(t, fmt.Sprintf("WithPrefix(%q)", prefix), mt.WithPrefix([]byte(prefix)), want)
+		if _, got := collect(mt.WithPrefix([]byte(prefix))); !reflect.DeepEqual(got, wantVals) {
+			t.Errorf("WithPrefix(%q) values = %v want %v", prefix, got, wantVals)
+		}
+	}
+
+	NewTrie[int]().WithPrefix([]byte("a"))(func(k []byte, v int) bool {
+		t.Errorf("WithPrefix() on an empty trie yielded %q", k)
+		return true
+	})
+}
+
+func TestTrie_Prefixes(t *testing.T) {
+	mt := NewTrie[int]()
+	for i, k := range []string{"a", "abc", "abcd", "abd", "b", "/api/", "/api/v1/"} {
+		mt.Put([]byte(k), i)
+	}
+	tests := []struct {
+		key  string
+		want []string
+		vals []int
+	}{
+		{"", nil, nil},
+		{"a", []string{"a"}, []int{0}},
+		{"ab", []string{"a"}, []int{0}},
+		{"abcde", []string{"a", "abc", "abcd"}, []int{0, 1, 2}},
+		{"abd", []string{"a", "abd"}, []int{0, 3}},
+		{"abx", []string{"a"}, []int{0}},
+		{"ba", []string{"b"}, []int{4}},
+		{"c", nil, nil},
+		// Short of the bytes a node compresses, and at odds with them.
+		{"/api", nil, nil},
+		{"/apx/v1/", nil, nil},
+		{"/api/v1/users", []string{"/api/", "/api/v1/"}, []int{5, 6}},
+		{"/api/v2/users", []string{"/api/"}, []int{5}},
+	}
+	for _, tt := range tests {
+		key := []byte(tt.key)
+		stops(t, fmt.Sprintf("Prefixes(%q)", tt.key), mt.Prefixes(key), tt.want)
+		if _, got := collect(mt.Prefixes(key)); !reflect.DeepEqual(got, tt.vals) {
+			t.Errorf("Prefixes(%q) values = %v want %v", tt.key, got, tt.vals)
+		}
+		// Each is the start of key itself, with no room for more.
+		mt.Prefixes(key)(func(k []byte, v int) bool {
+			if &k[0] != &key[0] || cap(k) != len(k) {
+				t.Errorf("Prefixes(%q) yielded %q with cap %d want key[:%d] with no more", tt.key, k, cap(k), len(k))
+			}
+			return true
+		})
+	}
+
+	NewTrie[int]().Prefixes([]byte("a"))(func(k []byte, v int) bool {
+		t.Errorf("Prefixes() on an empty trie yielded %q", k)
 		return true
 	})
 }

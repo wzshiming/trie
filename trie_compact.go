@@ -8,8 +8,9 @@ package trie
 // nodes is wherever there was room when its children last outgrew one. So a
 // walk of the trie, or a run of lookups in key order, goes back and forth
 // over all of it. And there is room in it that nothing uses: blocks that
-// children outgrew, the room each block has for more children, and what the
-// bytes and the chunks were given ahead of need.
+// children outgrew, the room each block has for more children, what the
+// bytes and the chunks were given ahead of need, and whatever keys that were
+// deleted left behind.
 //
 // The new store has the mappings, the blocks and the zips each in the order
 // that a walk comes to them, so that it reads all three from end to end, and
@@ -19,31 +20,24 @@ package trie
 // did not fit in.
 //
 // It moves every mapping and node, so a pointer to one, or the number of a
-// mapping, is not valid after it.
-func compact[T any](s *store[node[T]]) {
+// mapping, is not valid after it. It returns the length of the longest key.
+func compact[T any](s *store[node[T]]) (depth int) {
 	if s.root.len == 0 {
-		return
+		return 0
 	}
-	// How many nodes there are, and how many bytes they compress.
-	nodes, zips := uint32(0), 0
-	count := func(ch *children[node[T]]) {
-		run := s.nodes.run(ch.nodes, int(ch.len))
-		for i := range run {
-			zips += int(run[i].zipLen)
-		}
-		nodes += uint32(len(run))
-	}
-	count(&s.root)
+	// How many nodes there are.
+	nodes := uint32(s.root.len)
 	for _, chunk := range s.mappings.chunks {
 		for i := range chunk {
-			count(&chunk[i])
+			nodes += uint32(chunk[i].len)
 		}
 	}
 
-	to := store[node[T]]{bytes: make([]byte, 0, zips)}
-	to.mappings.want = s.mappings.len
-	var move func(dst, src *children[node[T]])
-	move = func(dst, src *children[node[T]]) {
+	to := store[node[T]]{bytes: make([]byte, 0, uint64(len(s.bytes))-s.dead)}
+	to.mappings.want = s.mappings.used()
+	// move moves the children src, which a key of so many bytes leads to.
+	var move func(dst, src *children[node[T]], key int)
+	move = func(dst, src *children[node[T]], key int) {
 		n := uint32(src.len)
 		// A chunk added for the block has room for the nodes yet to move.
 		at := to.nodes.cut(n, nodes)
@@ -54,14 +48,21 @@ func compact[T any](s *store[node[T]]) {
 		for i := range run {
 			child := &run[i]
 			child.zip = to.addBytes(s.bytes[child.zip : child.zip+uint64(child.zipLen)])
+			// Every node leads to a key, so the longest way to a node is
+			// the longest key.
+			key := key + 1 + int(child.zipLen)
+			if key > depth {
+				depth = key
+			}
 			if child.mapping != 0 {
 				from := s.mappings.at(child.mapping)
 				var below *children[node[T]]
 				child.mapping, below = to.mappings.add()
-				move(below, from)
+				move(below, from, key)
 			}
 		}
 	}
-	move(&to.root, &s.root)
+	move(&to.root, &s.root, 0)
 	*s = to
+	return depth
 }

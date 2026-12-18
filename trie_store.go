@@ -17,6 +17,11 @@ type store[N any] struct {
 	root     children[N]
 	mappings slab[children[N]]
 	nodes    arena[N]
+	// dead is how many of the bytes no node compresses: the one that a
+	// split made the byte leading to a child, and those of nodes that were
+	// removed, or made one with another. It is after what a lookup reads,
+	// which is then as close together as it was without it.
+	dead uint64
 }
 
 // addBytes appends b to the stored bytes and returns the offset it starts at.
@@ -24,6 +29,15 @@ func (s *store[N]) addBytes(b []byte) uint64 {
 	off := uint64(len(s.bytes))
 	s.bytes = append(s.bytes, b...)
 	return off
+}
+
+// release takes the mapping numbered i out of use, with the block of its
+// nodes, which are no longer needed.
+func (s *store[N]) release(i uint32) {
+	if ch := s.mappings.at(i); ch.nodes != 0 {
+		s.nodes.release(ch.nodes, uint32(ch.cap))
+	}
+	s.mappings.release(i)
 }
 
 // packIdle sets how many nodes may be idle, in blocks that children outgrew
@@ -74,7 +88,7 @@ const (
 
 // slab holds elements, each known by a number that is not 0, in the order
 // they are added. An element never moves, so a pointer to one stays valid as
-// more are added.
+// more are added. One that is released is the next to be added again.
 //
 // It keeps them in chunks that double in size from one element up to
 // 1<<slabShift elements, then stay that size: a small slab stays small, and
@@ -86,17 +100,26 @@ type slab[E any] struct {
 	// chunks hold the elements, each as long as those added to it. The
 	// first holds none, so that no element is numbered 0.
 	chunks [][]E
-	// len is how many elements there are.
+	// len is how many elements there are, those released among them.
 	len uint32
 	// want is how many elements the slab was made to hold, if it was made
 	// for a known number. The chunk that the last of them is in has room
 	// for no more: the slab then takes no more memory than they need, at
 	// the cost of the numbers that chunk has no element for.
 	want uint32
+	// free holds the numbers of the elements that were released. Each is
+	// zero.
+	free []uint32
 }
 
-// add appends a zero element and returns its number and a pointer to it.
+// add returns the number of a zero element that is not in use, and a pointer
+// to it: one that was released, or else a new one after the others.
 func (s *slab[E]) add() (uint32, *E) {
+	if last := len(s.free) - 1; last >= 0 {
+		i := s.free[last]
+		s.free = s.free[:last]
+		return i, s.at(i)
+	}
 	if s.len == slabMax {
 		panic("trie: too many mappings")
 	}
@@ -126,4 +149,16 @@ func (s *slab[E]) add() (uint32, *E) {
 // at returns the element numbered i, which must have been added.
 func (s *slab[E]) at(i uint32) *E {
 	return &s.chunks[i>>slabShift][i&slabMask]
+}
+
+// release takes the element numbered i out of use, and makes it zero.
+func (s *slab[E]) release(i uint32) {
+	var zero E
+	*s.at(i) = zero
+	s.free = append(s.free, i)
+}
+
+// used returns how many elements are in use.
+func (s *slab[E]) used() uint32 {
+	return s.len - uint32(len(s.free))
 }

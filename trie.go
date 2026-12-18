@@ -6,8 +6,8 @@ import (
 
 // Trie is a trie tree implementation.
 //
-// Put and Compact are not safe to run concurrently with any other operation,
-// the read-only ones may run concurrently.
+// Put, Delete and Compact are not safe to run concurrently with any other
+// operation, the read-only ones may run concurrently.
 type Trie[T any] struct {
 	depth int
 	size  int
@@ -38,6 +38,48 @@ func (t *Trie[T]) All() func(yield func(k []byte, v T) bool) {
 	return func(yield func(k []byte, v T) bool) {
 		buf := make([]byte, 0, t.depth)
 		t.mapping().walk(buf, yield)
+	}
+}
+
+// WithPrefix returns an iterator over the keys that start with prefix, and
+// their values, in ascending key order: what All yields of them. An empty
+// prefix is one that every key starts with. As with All, the key is a reused
+// buffer, valid only until the next iteration.
+func (t *Trie[T]) WithPrefix(prefix []byte) func(yield func(k []byte, v T) bool) {
+	return func(yield func(k []byte, v T) bool) {
+		buf := make([]byte, 0, t.depth)
+		t.mapping().walkPrefix(buf, prefix, yield)
+	}
+}
+
+// Prefixes returns an iterator over the stored keys that are prefixes of
+// key, and their values, from the shortest to the longest, which is the one
+// Get returns. Each is yielded as the part of key that it is, key[:n], not
+// as a copy of it.
+func (t *Trie[T]) Prefixes(key []byte) func(yield func(k []byte, v T) bool) {
+	return func(yield func(k []byte, v T) bool) {
+		s := &t.store
+		m := &s.root
+		rest := key
+		for len(rest) != 0 {
+			child := m.child(s, rest[0])
+			if child == nil {
+				return
+			}
+			rest = rest[1:]
+			zip := s.bytes[child.zip : child.zip+uint64(child.zipLen)]
+			if !bytes.HasPrefix(rest, zip) {
+				return
+			}
+			rest = rest[len(zip):]
+			if n := len(key) - len(rest); child.has && !yield(key[:n:n], child.data) {
+				return
+			}
+			if child.mapping == 0 {
+				return
+			}
+			m = s.mappings.at(child.mapping)
+		}
 	}
 }
 
@@ -97,6 +139,30 @@ func (t *Trie[T]) Get(key []byte) (val T, n int, ok bool) {
 	return match.data, len(key) - left, true
 }
 
+// Delete removes key from the trie and returns its val; ok reports whether
+// the key was stored, and if it was not, val is the zero value. Only that
+// key is removed, not those it is a prefix of.
+//
+// The trie is left as if the key had never been put, but for Depth, which
+// may still count it, and for the memory it took: that is used again for
+// keys put later, and Compact gives it back. Deleting the last key gives all
+// of it back.
+func (t *Trie[T]) Delete(key []byte) (val T, ok bool) {
+	if len(key) == 0 {
+		return val, false
+	}
+	if val, ok = t.mapping().delete(key); !ok {
+		return val, false
+	}
+	t.size--
+	if t.size == 0 {
+		t.store, t.depth = store[node[T]]{}, 0
+	} else {
+		sweep(&t.store)
+	}
+	return val, true
+}
+
 // Compact rebuilds the trie in as little memory as it needs, laid out in
 // the order of its keys. It is for a trie that is built and from then on
 // mostly read: Put leaves room for more keys, and lays a trie out in the
@@ -109,9 +175,10 @@ func (t *Trie[T]) Get(key []byte) (val T, n int, ok bool) {
 //
 // Compact takes time in proportion to the size of the trie, and until it
 // returns, the memory of a second one. The trie takes more keys after it as
-// before. It must not be called while ranging over All.
+// before. Like Put and Delete, it must not be called while ranging over the
+// trie.
 func (t *Trie[T]) Compact() {
-	compact(&t.store)
+	t.depth = compact(&t.store)
 }
 
 // Size returns the size of the trie.
@@ -119,7 +186,8 @@ func (t *Trie[T]) Size() int {
 	return t.size
 }
 
-// Depth returns the depth of the trie.
+// Depth returns the length of the longest key in the trie. After a Delete it
+// may be that of a longer key that is no longer in it, until Compact.
 func (t *Trie[T]) Depth() int {
 	return t.depth
 }

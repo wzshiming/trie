@@ -67,6 +67,29 @@ func (ch *children[N]) setChild(s *store[N], c byte, n N) {
 	nodes[i] = n
 }
 
+// removeChild removes the child for c, which there must be. The block keeps
+// its room.
+func (ch *children[N]) removeChild(s *store[N], c byte) {
+	i, _ := ch.index(c)
+	nodes := s.nodes.run(ch.nodes, int(ch.len))
+	copy(nodes[i:], nodes[i+1:])
+	// What is beyond the children is zero, as in a new block, and keeps
+	// nothing from the garbage collector.
+	var zero N
+	nodes[len(nodes)-1] = zero
+	ch.len--
+	ch.bitmap[c>>6] &^= uint64(1) << (c & 63)
+}
+
+// first returns the byte that leads to the first child, which there must be.
+func (ch *children[N]) first() byte {
+	word := 0
+	for ch.bitmap[word] == 0 {
+		word++
+	}
+	return byte(word<<6 | bits.TrailingZeros64(ch.bitmap[word]))
+}
+
 // grow moves the children to a block with room for n of them, at most 256.
 // The store may pack its nodes to make that room: a pointer to any of them
 // is not valid after it.

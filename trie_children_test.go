@@ -58,6 +58,58 @@ func Test_children(t *testing.T) {
 	checkStore(t, &s)
 }
 
+func Test_childrenRemove(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	var s store[node[int]]
+	ch := &s.root
+	in := map[byte]bool{}
+	for _, c := range r.Perm(256) {
+		ch.setChild(&s, byte(c), node[int]{data: c + 1, has: true})
+		in[byte(c)] = true
+	}
+	block := ch.nodes
+	for i, c := range r.Perm(256) {
+		// The first child is that for the least byte there is one for.
+		least := 0
+		for !in[byte(least)] {
+			least++
+		}
+		if got := ch.first(); int(got) != least {
+			t.Fatalf("after %d removals first() = %d want %d", i, got, least)
+		}
+		ch.removeChild(&s, byte(c))
+		delete(in, byte(c))
+		if int(ch.len) != 255-i || ch.cap != 256 || ch.nodes != block {
+			t.Fatalf("after %d removals len = %d, cap = %d, block %#x want %d, 256, %#x", i+1, ch.len, ch.cap, ch.nodes, 255-i, block)
+		}
+		for d := 0; d < 256; d++ {
+			got := ch.child(&s, byte(d))
+			if !in[byte(d)] {
+				if got != nil {
+					t.Fatalf("after %d removals child(%d) = %v want nil", i+1, d, got)
+				}
+			} else if got == nil || got.data != d+1 {
+				t.Fatalf("after %d removals child(%d) = %v want data %d", i+1, d, got, d+1)
+			}
+		}
+		// What is beyond the children is zero, as in a new block.
+		for k, n := range s.nodes.run(block, 256)[ch.len:] {
+			if n != (node[int]{}) {
+				t.Fatalf("after %d removals element %d of the block is %+v", i+1, int(ch.len)+k, n)
+			}
+		}
+	}
+	if ch.bitmap != [4]uint64{} {
+		t.Errorf("with no children left the bitmap is %#x", ch.bitmap)
+	}
+	checkStore(t, &s)
+	// The block takes children again.
+	ch.setChild(&s, 7, node[int]{data: 8})
+	if got := ch.child(&s, 7); got == nil || got.data != 8 || ch.len != 1 || ch.nodes != block || ch.first() != 7 {
+		t.Errorf("after all removals: child(7) = %v, len = %d, first() = %d want data 8, 1, 7", got, ch.len, ch.first())
+	}
+}
+
 func Test_childrenEmpty(t *testing.T) {
 	// Children that never had a child have no block, and need nothing of the store.
 	var s store[node[int]]
