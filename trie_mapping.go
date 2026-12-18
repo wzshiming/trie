@@ -170,6 +170,42 @@ func (m mapping[T]) put(key []byte, val T) (added bool) {
 	return below.put(cdr, val)
 }
 
+// delete removes key, which is not empty, from under m, and returns its
+// value and whether it was there.
+func (m mapping[T]) delete(key []byte) (val T, ok bool) {
+	car := key[0]
+	cdr := key[1:]
+
+	child := m.child(m.store, car)
+	if child == nil {
+		return val, false
+	}
+	zip := m.zip(child)
+	if !bytes.HasPrefix(cdr, zip) {
+		return val, false
+	}
+	cdr = cdr[len(zip):]
+
+	if len(cdr) == 0 {
+		if !child.has {
+			return val, false
+		}
+		val = child.data
+		var zero T
+		child.has, child.data = false, zero
+	} else {
+		below := m.below(child)
+		if below.children == nil {
+			return val, false
+		}
+		if val, ok = below.delete(cdr); !ok {
+			return val, false
+		}
+	}
+	tidy(m.store, m.children, car, false)
+	return val, true
+}
+
 // leaf returns a new child of m that holds val and compresses zip; if zip is
 // longer than a node can compress, the rest continues in a chain below it.
 func (m mapping[T]) leaf(zip []byte, val T) node[T] {
@@ -202,6 +238,7 @@ func (m mapping[T]) split(c byte, off int) {
 		data:    n.data,
 	})
 	*n = node[T]{zip: n.zip, zipLen: uint16(off), mapping: i}
+	m.store.dead++
 }
 
 // commonPrefix returns the length of the longest common prefix of a and b.

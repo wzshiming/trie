@@ -8,9 +8,9 @@ import (
 // it matches keys from their end, so Get returns the val of the longest stored
 // key that is a suffix of the lookup key.
 //
-// It follows the same concurrency rules as Trie: Put and Compact are not safe
-// to run concurrently with any other operation, the read-only ones may run
-// concurrently.
+// It follows the same concurrency rules as Trie: Put, Delete and Compact are
+// not safe to run concurrently with any other operation, the read-only ones
+// may run concurrently.
 type SuffixTrie[T any] struct {
 	depth int
 	size  int
@@ -146,11 +146,35 @@ func (t *SuffixTrie[T]) Get(key []byte) (val T, n int, ok bool) {
 	return match.data, len(key) - left, true
 }
 
+// Delete removes key from the trie and returns its val; ok reports whether
+// the key was stored, and if it was not, val is the zero value. Only that
+// key is removed, not those it is a suffix of.
+//
+// The trie is left as if the key had never been put, but for Depth, which
+// may still count it, and for the memory it took: that is used again for
+// keys put later, and Compact gives it back. Deleting the last key gives all
+// of it back.
+func (t *SuffixTrie[T]) Delete(key []byte) (val T, ok bool) {
+	if len(key) == 0 {
+		return val, false
+	}
+	if val, ok = t.mapping().delete(key); !ok {
+		return val, false
+	}
+	t.size--
+	if t.size == 0 {
+		t.store, t.depth = store[node[T]]{}, 0
+	} else {
+		sweep(&t.store)
+	}
+	return val, true
+}
+
 // Compact rebuilds the trie in as little memory as it needs, laid out in
 // the order of its reversed keys, the order of All, as Trie.Compact does in
 // that of its keys: see there for what it is for and what it costs.
 func (t *SuffixTrie[T]) Compact() {
-	compact(&t.store)
+	t.depth = compact(&t.store)
 }
 
 // Size returns the size of the trie.
@@ -158,7 +182,8 @@ func (t *SuffixTrie[T]) Size() int {
 	return t.size
 }
 
-// Depth returns the depth of the trie.
+// Depth returns the length of the longest key in the trie. After a Delete it
+// may be that of a longer key that is no longer in it, until Compact.
 func (t *SuffixTrie[T]) Depth() int {
 	return t.depth
 }

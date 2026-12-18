@@ -54,6 +54,92 @@ func Test_slab(t *testing.T) {
 	}
 }
 
+// Test_slabRelease checks that an element that is released is zero, keeps
+// its number, and is the next that add returns, before any new one.
+func Test_slabRelease(t *testing.T) {
+	var s slab[int]
+	var nums []uint32
+	for i := 1; i <= 100; i++ {
+		n, p := s.add()
+		*p = i
+		nums = append(nums, n)
+	}
+	released := []uint32{nums[3], nums[99], nums[0], nums[50]}
+	for i, n := range released {
+		s.release(n)
+		if *s.at(n) != 0 || int(s.used()) != 99-i || s.len != 100 {
+			t.Fatalf("release(%d) left %d there, used() = %d, len = %d want 0, %d, 100", n, *s.at(n), s.used(), s.len, 99-i)
+		}
+	}
+	// The others are as they were.
+	for i, n := range nums {
+		want := i + 1
+		for _, r := range released {
+			if r == n {
+				want = 0
+			}
+		}
+		if got := *s.at(n); got != want {
+			t.Errorf("at(%d) = %d want %d", n, got, want)
+		}
+	}
+	// Those released are given out again, the last first, and then new ones.
+	for i := len(released) - 1; i >= 0; i-- {
+		n, p := s.add()
+		if n != released[i] || p != s.at(n) || *p != 0 {
+			t.Fatalf("add() = %d holding %d want %d holding 0", n, *p, released[i])
+		}
+		*p = -1
+	}
+	if s.used() != 100 || s.len != 100 {
+		t.Errorf("used() = %d, len = %d want 100, 100", s.used(), s.len)
+	}
+	n, p := s.add()
+	for _, old := range nums {
+		if n == old {
+			t.Errorf("add() = %d, which is in use", n)
+		}
+	}
+	if *p != 0 || s.used() != 101 || s.len != 101 {
+		t.Errorf("add() holds %d, used() = %d, len = %d want 0, 101, 101", *p, s.used(), s.len)
+	}
+}
+
+// Test_storeRelease checks that releasing a mapping gives up the block of
+// its nodes with it.
+func Test_storeRelease(t *testing.T) {
+	var s store[node[*int]]
+	s.root.setChild(&s, 'r', node[*int]{has: true})
+	i, ch := s.mappings.add()
+	for c := 0; c < 10; c++ {
+		ch.setChild(&s, byte(c), node[*int]{data: new(int), has: true})
+	}
+	// And one that never had a child has no block.
+	j, _ := s.mappings.add()
+	block, room := ch.nodes, int(ch.cap)
+	idle := s.nodes.idle
+	s.release(i)
+	s.release(j)
+	if s.nodes.idle != idle+uint32(room) || s.mappings.used() != 0 {
+		t.Errorf("release() left %d nodes idle, %d mappings in use want %d, 0", s.nodes.idle, s.mappings.used(), idle+uint32(room))
+	}
+	for k, n := range s.nodes.run(block, room) {
+		if n != (node[*int]{}) {
+			t.Errorf("release() left node %d of the block as %+v", k, n)
+		}
+	}
+	checkStore(t, &s)
+	// The next mapping has a number that was released, and a block of the
+	// nodes that were.
+	k, ch := s.mappings.add()
+	ch.grow(&s, room)
+	if k != i && k != j || s.mappings.len != 2 || ch.nodes != block || s.nodes.idle != idle {
+		t.Errorf("the next mapping is %#x with its nodes at %#x, of %d mappings, and %d nodes are idle want %#x, %#x, 2, %d",
+			k, ch.nodes, s.mappings.len, s.nodes.idle, j, block, idle)
+	}
+	checkStore(t, &s)
+}
+
 // Test_slabWant checks that a slab made for a number of elements has room
 // for just those once it holds them, and goes on as any other after.
 func Test_slabWant(t *testing.T) {

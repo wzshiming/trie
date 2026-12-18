@@ -6,8 +6,8 @@ import (
 
 // Trie is a trie tree implementation.
 //
-// Put and Compact are not safe to run concurrently with any other operation,
-// the read-only ones may run concurrently.
+// Put, Delete and Compact are not safe to run concurrently with any other
+// operation, the read-only ones may run concurrently.
 type Trie[T any] struct {
 	depth int
 	size  int
@@ -139,6 +139,30 @@ func (t *Trie[T]) Get(key []byte) (val T, n int, ok bool) {
 	return match.data, len(key) - left, true
 }
 
+// Delete removes key from the trie and returns its val; ok reports whether
+// the key was stored, and if it was not, val is the zero value. Only that
+// key is removed, not those it is a prefix of.
+//
+// The trie is left as if the key had never been put, but for Depth, which
+// may still count it, and for the memory it took: that is used again for
+// keys put later, and Compact gives it back. Deleting the last key gives all
+// of it back.
+func (t *Trie[T]) Delete(key []byte) (val T, ok bool) {
+	if len(key) == 0 {
+		return val, false
+	}
+	if val, ok = t.mapping().delete(key); !ok {
+		return val, false
+	}
+	t.size--
+	if t.size == 0 {
+		t.store, t.depth = store[node[T]]{}, 0
+	} else {
+		sweep(&t.store)
+	}
+	return val, true
+}
+
 // Compact rebuilds the trie in as little memory as it needs, laid out in
 // the order of its keys. It is for a trie that is built and from then on
 // mostly read: Put leaves room for more keys, and lays a trie out in the
@@ -151,9 +175,10 @@ func (t *Trie[T]) Get(key []byte) (val T, n int, ok bool) {
 //
 // Compact takes time in proportion to the size of the trie, and until it
 // returns, the memory of a second one. The trie takes more keys after it as
-// before. It must not be called while ranging over All.
+// before. Like Put and Delete, it must not be called while ranging over the
+// trie.
 func (t *Trie[T]) Compact() {
-	compact(&t.store)
+	t.depth = compact(&t.store)
 }
 
 // Size returns the size of the trie.
@@ -161,7 +186,8 @@ func (t *Trie[T]) Size() int {
 	return t.size
 }
 
-// Depth returns the depth of the trie.
+// Depth returns the length of the longest key in the trie. After a Delete it
+// may be that of a longer key that is no longer in it, until Compact.
 func (t *Trie[T]) Depth() int {
 	return t.depth
 }

@@ -178,6 +178,43 @@ func (m suffixMapping[T]) put(key []byte, val T) (added bool) {
 	return below.put(cdr, val)
 }
 
+// delete removes key, which is not empty, from under m, and returns its
+// value and whether it was there.
+func (m suffixMapping[T]) delete(key []byte) (val T, ok bool) {
+	last := len(key) - 1
+	car := key[last]
+	cdr := key[:last]
+
+	child := m.child(m.store, car)
+	if child == nil {
+		return val, false
+	}
+	zip := m.zip(child)
+	if !bytes.HasSuffix(cdr, zip) {
+		return val, false
+	}
+	cdr = cdr[:len(cdr)-len(zip)]
+
+	if len(cdr) == 0 {
+		if !child.has {
+			return val, false
+		}
+		val = child.data
+		var zero T
+		child.has, child.data = false, zero
+	} else {
+		below := m.below(child)
+		if below.children == nil {
+			return val, false
+		}
+		if val, ok = below.delete(cdr); !ok {
+			return val, false
+		}
+	}
+	tidy(m.store, m.children, car, true)
+	return val, true
+}
+
 // leaf returns a new child of m that holds val and compresses zip; if zip is
 // longer than a node can compress, the rest continues in a chain below it.
 func (m suffixMapping[T]) leaf(zip []byte, val T) node[T] {
@@ -211,6 +248,7 @@ func (m suffixMapping[T]) split(c byte, off int) {
 		data:    n.data,
 	})
 	*n = node[T]{zip: n.zip + uint64(end), zipLen: uint16(off), mapping: i}
+	m.store.dead++
 }
 
 // commonSuffix returns the length of the longest common suffix of a and b.
