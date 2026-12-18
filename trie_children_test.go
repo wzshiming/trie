@@ -15,8 +15,8 @@ func Test_children(t *testing.T) {
 			t.Fatalf("len = %d want %d", got, i+1)
 		}
 		// The block is the smallest that holds the children, or has one element more.
-		if min := int(blockCaps[blockClass(i+1)]); ch.cap() != min && ch.cap() != min+1 {
-			t.Fatalf("after %d inserts cap() = %d want %d or %d", i+1, ch.cap(), min, min+1)
+		if min := int(blockCaps[blockClass(i+1)]); int(ch.cap) != min && int(ch.cap) != min+1 {
+			t.Fatalf("after %d inserts cap() = %d want %d or %d", i+1, int(ch.cap), min, min+1)
 		}
 		for _, d := range order[:i+1] {
 			if got := ch.child(&s, byte(d)); got == nil || got.data != d {
@@ -40,8 +40,8 @@ func Test_children(t *testing.T) {
 	if next != 256 || !all {
 		t.Errorf("each() visited %d children and returned %v want 256, true", next, all)
 	}
-	if ch.cap() != 256 {
-		t.Errorf("cap() = %d want 256", ch.cap())
+	if int(ch.cap) != 256 {
+		t.Errorf("cap() = %d want 256", int(ch.cap))
 	}
 	visited := 0
 	all = ch.each(&s, func(c byte, n *node[int]) bool {
@@ -62,8 +62,8 @@ func Test_childrenEmpty(t *testing.T) {
 	// Children that never had a child have no block, and need nothing of the store.
 	var s store[node[int]]
 	ch := &s.root
-	if ch.cap() != 0 || ch.child(&s, 0) != nil {
-		t.Errorf("empty: cap() = %d, child(0) = %v want 0, nil", ch.cap(), ch.child(&s, 0))
+	if int(ch.cap) != 0 || ch.child(&s, 0) != nil {
+		t.Errorf("empty: cap() = %d, child(0) = %v want 0, nil", int(ch.cap), ch.child(&s, 0))
 	}
 	if !ch.each(&s, func(byte, *node[int]) bool { return false }) {
 		t.Errorf("empty: each() = false want true")
@@ -77,8 +77,8 @@ func Test_childrenGrow(t *testing.T) {
 	var s store[node[int]]
 	ch := &s.root
 	ch.grow(&s, 2)
-	if ch.cap() != 2 || ch.len != 0 {
-		t.Fatalf("grow(2): cap() = %d, len = %d want 2, 0", ch.cap(), ch.len)
+	if int(ch.cap) != 2 || ch.len != 0 {
+		t.Fatalf("grow(2): cap() = %d, len = %d want 2, 0", int(ch.cap), ch.len)
 	}
 	first := ch.nodes
 	ch.setChild(&s, 'b', node[int]{data: 2})
@@ -87,8 +87,8 @@ func Test_childrenGrow(t *testing.T) {
 		t.Errorf("two children moved the block of two from %d to %d", first, ch.nodes)
 	}
 	ch.grow(&s, 5)
-	if ch.cap() != 6 || ch.len != 2 {
-		t.Errorf("grow(5): cap() = %d, len = %d want 6, 2", ch.cap(), ch.len)
+	if int(ch.cap) != 6 || ch.len != 2 {
+		t.Errorf("grow(5): cap() = %d, len = %d want 6, 2", int(ch.cap), ch.len)
 	}
 	// The only block of the store has a chunk to itself: it grows where it is.
 	if ch.nodes != first || s.nodes.idle != 0 || s.nodes.held != 6 {

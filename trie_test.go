@@ -439,6 +439,18 @@ func BenchmarkTrie_AllLarge(b *testing.B) {
 	}
 }
 
+// BenchmarkTrie_AllLargeCompact is BenchmarkTrie_AllLarge for a trie that
+// was compacted.
+func BenchmarkTrie_AllLargeCompact(b *testing.B) {
+	mt := pathTrie(pathKeys(100000))
+	mt.Compact()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		mt.All()(func([]byte, int) bool { return true })
+	}
+}
+
 func BenchmarkTrie_BuildLarge(b *testing.B) {
 	keys := pathKeys(100000)
 	b.ReportAllocs()
@@ -512,6 +524,10 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 				// Every other trie has to move its nodes for each block it allocates.
 				tighten(&mt.store)
 			}
+			if seed%4 >= 2 && i%29 == 7 {
+				// And half of them are compacted now and then while they are built.
+				mt.Compact()
+			}
 			mt.Put(k, vals[i])
 			ref[string(k)] = vals[i]
 			if len(k) > depth {
@@ -519,40 +535,53 @@ func TestTrie_RandomAgainstReference(t *testing.T) {
 			}
 		}
 
-		if mt.Size() != len(ref) || mt.Depth() != depth {
-			t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
-		}
-		checkStore(t, &mt.store)
-		var want []string
-		for k := range ref {
-			want = append(want, k)
-		}
-		sort.Strings(want)
-		var got []string
-		mt.All()(func(k []byte, v int) bool {
-			got = append(got, string(k))
-			if v != ref[string(k)] {
-				t.Errorf("seed %d: All() %q = %d want %d", seed, k, v, ref[string(k)])
+		// Everything holds as the trie was built, and again once it is compacted.
+		for _, compacted := range []bool{false, true} {
+			if compacted {
+				before := mt.String()
+				mt.Compact()
+				if after := mt.String(); after != before {
+					t.Fatalf("seed %d: Compact() left %s want %s", seed, after, before)
+				}
 			}
-			return true
-		})
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("seed %d: All() keys = %q want %q", seed, got, want)
-		}
+			if mt.Size() != len(ref) || mt.Depth() != depth {
+				t.Fatalf("seed %d: Size(), Depth() = %d, %d want %d, %d", seed, mt.Size(), mt.Depth(), len(ref), depth)
+			}
+			checkStore(t, &mt.store)
+			if compacted {
+				checkCompact(t, &mt.store)
+			}
+			var want []string
+			for k := range ref {
+				want = append(want, k)
+			}
+			sort.Strings(want)
+			var got []string
+			mt.All()(func(k []byte, v int) bool {
+				got = append(got, string(k))
+				if v != ref[string(k)] {
+					t.Errorf("seed %d: All() %q = %d want %d", seed, k, v, ref[string(k)])
+				}
+				return true
+			})
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("seed %d: All() keys = %q want %q", seed, got, want)
+			}
 
-		for _, q := range randomQueries(r, keys) {
-			val, n, ok := mt.Get(q)
-			wantVal, wantOK := refLongest(ref, q)
-			if val != wantVal || ok != wantOK {
-				t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
-			}
-			// Values are indexes into keys, so keys[val] is the stored key that matched.
-			wantN := 0
-			if ok {
-				wantN = len(keys[val])
-			}
-			if n != wantN {
-				t.Fatalf("seed %d: Get(%q) n = %d want %d", seed, q, n, wantN)
+			for _, q := range randomQueries(r, keys) {
+				val, n, ok := mt.Get(q)
+				wantVal, wantOK := refLongest(ref, q)
+				if val != wantVal || ok != wantOK {
+					t.Fatalf("seed %d: Get(%q) = %d, %v want %d, %v", seed, q, val, ok, wantVal, wantOK)
+				}
+				// Values are indexes into keys, so keys[val] is the stored key that matched.
+				wantN := 0
+				if ok {
+					wantN = len(keys[val])
+				}
+				if n != wantN {
+					t.Fatalf("seed %d: Get(%q) n = %d want %d", seed, q, n, wantN)
+				}
 			}
 		}
 	}

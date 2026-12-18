@@ -1,9 +1,10 @@
 package trie
 
-// blockCaps are the sizes a block of an arena comes in, in ascending order.
-// Each is a quarter more than the one before, and one more, up to the 256
-// children a node can have: a child is held by value, so each spare element
-// of a block costs a whole node, and sizes that doubled would cost too many.
+// blockCaps are the sizes of the blocks an arena allocates, in ascending
+// order. Each is a quarter more than the one before, and one more, up to the
+// 256 children a node can have: a child is held by value, so each spare
+// element of a block costs a whole node, and sizes that doubled would cost
+// too many.
 var blockCaps = [...]uint16{1, 2, 3, 4, 6, 8, 11, 14, 18, 23, 29, 37, 47, 59, 74, 93, 117, 147, 184, 231, 256}
 
 // blockClass returns the class of the smallest block with room for n
@@ -24,14 +25,16 @@ const (
 	chunkMask = 1<<chunkBits - 1
 )
 
-// arena holds elements in blocks. A block is a run of adjacent elements, as
-// many as its class has in blockCaps, known by the index of its first.
+// arena holds elements in blocks. A block is a run of adjacent elements, at
+// most 256, known by the index of its first: as many as its class has in
+// blockCaps if alloc made it, any number if it was cut to measure.
 //
-// The elements are in chunks, each a quarter of what the arena held when it
-// was added, up to 1<<chunkBits elements. So the blocks of a trie, however
-// many, are a few objects to the garbage collector, which it need not scan
-// if E holds no pointer; they cost an allocation only when a chunk is full;
-// and none is copied to make room for more, so an element never moves.
+// The elements are in chunks, each a quarter of what the arena held when
+// alloc added it, up to 1<<chunkBits elements. So the blocks of a trie,
+// however many, are a few objects to the garbage collector, which it need
+// not scan if E holds no pointer; they cost an allocation only when a chunk
+// is full; and none is copied to make room for more, so an element never
+// moves.
 //
 // A block larger than a quarter of what the arena holds, as most are in a
 // small one, has a chunk to itself, which a larger one replaces when the
@@ -49,7 +52,7 @@ type arena[E any] struct {
 	// block.
 	chunks [][]E
 	// free holds, for each class up to the largest that had one, the blocks
-	// of it that are not in use. Every element of them is zero.
+	// of its size that are not in use. Every element of them is zero.
 	free [][]uint32
 	// spare is the first of spareLen adjacent elements, all zero, that are
 	// in no block: those of the blocks released last. They are kept as one
@@ -87,7 +90,7 @@ func (a *arena[E]) fits(class uint8) bool {
 func (a *arena[E]) alloc(class uint8) (uint32, uint8) {
 	size := uint32(blockCaps[class])
 	if a.idle == 0 {
-		return a.cut(size), class
+		return a.cut(size, 0), class
 	}
 	if int(class) < len(a.free) {
 		if free := a.free[class]; len(free) != 0 {
@@ -121,15 +124,17 @@ func (a *arena[E]) alloc(class uint8) (uint32, uint8) {
 		a.carve(at+size, rest)
 		return at, class
 	}
-	return a.cut(size), class
+	return a.cut(size, 0), class
 }
 
-// cut returns the first of n elements, at most 256, that no block has held,
-// from the last chunk or, if it has not as many left, from a new one.
-func (a *arena[E]) cut(n uint32) uint32 {
+// cut returns a block of n elements, at most 256, that no block has held:
+// from the last chunk or, if it has not as many left, from a new one. left
+// is how many elements are yet to be cut, those of the block among them, if
+// that is known, and 0 if not: see extend.
+func (a *arena[E]) cut(n, left uint32) uint32 {
 	last := len(a.chunks) - 1
 	if last < 0 || cap(a.chunks[last])-len(a.chunks[last]) < int(n) {
-		a.extend(n)
+		a.extend(n, left)
 		last = len(a.chunks) - 1
 	}
 	at := len(a.chunks[last])
@@ -138,10 +143,13 @@ func (a *arena[E]) cut(n uint32) uint32 {
 	return uint32(last)<<chunkBits | uint32(at)
 }
 
-// extend adds a chunk with room for n elements, or for as many as a chunk
-// holds if that is fewer, and for no fewer than a quarter of those the arena
-// holds: chunks then stay few, and the room unused under a quarter.
-func (a *arena[E]) extend(n uint32) {
+// extend adds a chunk with room for the left elements that are yet to be
+// cut, so that they take no more than they need. If left is 0, which is
+// when more may be cut than is known now, the room is for a quarter of the
+// elements the arena holds: chunks then stay few, and the room unused under
+// a quarter. Either way it is for no fewer than n elements, and no more than
+// a chunk holds.
+func (a *arena[E]) extend(n, left uint32) {
 	if last := len(a.chunks) - 1; last < 0 {
 		// The chunk that holds nothing, and room for the first few.
 		a.chunks = make([][]E, 1, 4)
@@ -157,7 +165,10 @@ func (a *arena[E]) extend(n uint32) {
 	if len(a.chunks) > chunkMask {
 		panic("trie: too many nodes")
 	}
-	size := a.held / 4
+	size := left
+	if size == 0 {
+		size = a.held / 4
+	}
 	if size < n {
 		size = n
 	}
@@ -167,9 +178,9 @@ func (a *arena[E]) extend(n uint32) {
 	a.chunks = append(a.chunks, make([]E, 0, size))
 }
 
-// alone reports whether the block at of the class has its chunk to itself.
-func (a *arena[E]) alone(at uint32, class uint8) bool {
-	return at&chunkMask == 0 && cap(a.chunks[at>>chunkBits]) == int(blockCaps[class])
+// alone reports whether the block at of n elements has its chunk to itself.
+func (a *arena[E]) alone(at, n uint32) bool {
+	return at&chunkMask == 0 && cap(a.chunks[at>>chunkBits]) == int(n)
 }
 
 // swell makes the block at, which has its chunk to itself, one of the
@@ -183,31 +194,30 @@ func (a *arena[E]) swell(at uint32, class uint8) {
 	a.held += uint32(len(chunk) - len(old))
 }
 
-// release takes the block at of the class out of use.
-func (a *arena[E]) release(at uint32, class uint8) {
+// release takes the block at of n elements out of use.
+func (a *arena[E]) release(at, n uint32) {
 	// Zero it, so that it is as alloc returns it, and so that what its
 	// elements point to is not kept from the garbage collector.
 	var zero E
-	block := a.run(at, int(blockCaps[class]))
+	block := a.run(at, int(n))
 	for i := range block {
 		block[i] = zero
 	}
-	size := uint32(len(block))
-	a.idle += size
+	a.idle += n
 	if a.spareLen != 0 {
 		// An index whose place in the chunk is 0 starts a chunk: what
 		// ends there is at the end of the chunk before, not next to it.
 		if end := a.spare + a.spareLen; at == end && end&chunkMask != 0 {
-			a.spareLen += size
+			a.spareLen += n
 			return
 		}
-		if end := at + size; end == a.spare && end&chunkMask != 0 {
-			a.spare, a.spareLen = at, a.spareLen+size
+		if end := at + n; end == a.spare && end&chunkMask != 0 {
+			a.spare, a.spareLen = at, a.spareLen+n
 			return
 		}
 		a.carve(a.spare, a.spareLen)
 	}
-	a.spare, a.spareLen = at, size
+	a.spare, a.spareLen = at, n
 }
 
 // carve makes free blocks of the n adjacent elements from at on, which are

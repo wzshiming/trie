@@ -8,8 +8,9 @@ import (
 // it matches keys from their end, so Get returns the val of the longest stored
 // key that is a suffix of the lookup key.
 //
-// It follows the same concurrency rules as Trie: Put is not safe to run
-// concurrently with any other operation, the read-only ones may run concurrently.
+// It follows the same concurrency rules as Trie: Put and Compact are not safe
+// to run concurrently with any other operation, the read-only ones may run
+// concurrently.
 type SuffixTrie[T any] struct {
 	depth int
 	size  int
@@ -100,6 +101,13 @@ func (t *SuffixTrie[T]) Get(key []byte) (val T, n int, ok bool) {
 		return val, 0, false
 	}
 	return match.data, len(key) - left, true
+}
+
+// Compact rebuilds the trie in as little memory as it needs, laid out in
+// the order of its reversed keys, the order of All, as Trie.Compact does in
+// that of its keys: see there for what it is for and what it costs.
+func (t *SuffixTrie[T]) Compact() {
+	compact(&t.store)
 }
 
 // Size returns the size of the trie.
